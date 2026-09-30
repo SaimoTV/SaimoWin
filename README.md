@@ -1,5 +1,9 @@
 # Saimo TV para Windows
 
+<p align="center">
+  Saimo TV: <a href="https://github.com/SaimoTV/SaimoTV-Android">TV Box</a> · <a href="https://github.com/SaimoTV/Saimo-Cell-V2">Celular</a> · <b>Windows</b> · <a href="https://github.com/SaimoTV/SaimoPlayer">Mac e catálogo</a> · <a href="https://github.com/SaimoTV/Saimo-TV">Site</a> · <a href="https://github.com/SaimoTV">todos os apps</a>
+</p>
+
 Aplicativo nativo: janela, lista e letreiro desenhados pela GPU (egui sobre
 OpenGL) e vídeo pelo mpv. Não há navegador nem página HTML em lugar nenhum.
 
