@@ -26,8 +26,10 @@ pub struct Item {
     pub tipo: char,
     pub letra: String,
     pub ano: String,
-    /// Endereço inteiro da capa, ou vazio quando o gerador não achou uma.
+    /// Endereço inteiro da capa, ou vazio quando o gerador não achou una.
     pub capa: String,
+    /// URL direta MP4/HLS publicada como sexto campo do destaque.
+    pub trailer: Option<String>,
 }
 
 impl Item {
@@ -115,12 +117,14 @@ fn ler(texto: &str) -> Vec<Fila> {
             continue;
         }
         let poster = campos.get(4).copied().unwrap_or("");
+        let trailer = campos.get(5).filter(|v| !v.is_empty()).map(|v| v.to_string());
         itens.push(Item {
             titulo: campos[1].to_string(),
             tipo: campos[0].chars().next().unwrap_or('f'),
             letra: campos[2].to_string(),
             ano: campos.get(3).copied().unwrap_or("").to_string(),
             capa: if poster.is_empty() { String::new() } else { format!("{base}{poster}") },
+            trailer,
         });
     }
     if let Some(nome) = titulo {
