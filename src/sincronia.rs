@@ -190,13 +190,7 @@ impl App {
                     continue;
                 }
                 // A série aqui é chamada pelo nome do acervo (com o ano quando ele tem).
-                let ano = texto(p, "ano");
-                let com_ano = format!("{titulo} ({ano})");
-                let serie = if !ano.is_empty() && self.acervo.iter().any(|a| a.serie && a.titulo == com_ano) {
-                    com_ano
-                } else {
-                    titulo
-                };
+                let serie = self.nome_da_serie(&titulo, &texto(p, "ano"));
                 format!("{serie} · T{t} E{e}")
             } else {
                 titulo
@@ -247,10 +241,27 @@ impl App {
         if t == 0 || e == 0 {
             return None;
         }
-        let ano = texto("ano");
-        let com_ano = format!("{titulo} ({ano})");
-        let serie = if !ano.is_empty() && self.acervo.iter().any(|a| a.serie && a.titulo == com_ano) { com_ano } else { titulo };
+        let serie = self.nome_da_serie(&titulo, &texto("ano"));
         Some(format!("{serie} · T{t} E{e}"))
+    }
+
+    /// O nome da série no acervo daqui ("Dark (2017)"). Sem o ano (as TVs
+    /// Samsung/LG não mandam), vale a série do acervo com esse título e
+    /// qualquer ano; antes entrava "Dark", que não casava com nada.
+    fn nome_da_serie(&self, titulo: &str, ano: &str) -> String {
+        if !ano.is_empty() {
+            let com_ano = format!("{titulo} ({ano})");
+            if self.acervo.iter().any(|a| a.serie && a.titulo == com_ano) {
+                return com_ano;
+            }
+            return titulo.to_string();
+        }
+        let prefixo = format!("{titulo} (");
+        self.acervo
+            .iter()
+            .find(|a| a.serie && a.titulo.starts_with(&prefixo) && a.titulo.ends_with(')'))
+            .map(|a| a.titulo.clone())
+            .unwrap_or_else(|| titulo.to_string())
     }
 
     /// Onde parou e favoritos de um perfil que não está aberto: direto na pasta dele.
