@@ -24,6 +24,11 @@ pub fn preferir_hwdec(valor: &'static str) {
     let _ = HWDEC.set(valor);
 }
 
+/// O que será pedido ao mpv, para o registro de abertura.
+pub fn hwdec_pedido() -> &'static str {
+    hwdec_escolhido()
+}
+
 fn hwdec_escolhido() -> &'static str {
     if crate::diagnostico::nivel() >= 1 {
         return "no";

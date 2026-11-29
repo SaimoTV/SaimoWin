@@ -106,6 +106,20 @@ fn detectar_gpu(cc: &eframe::CreationContext<'_>) -> &'static str {
     }
 }
 
+/// Enquanto o app está aberto o Windows não apaga a tela, não liga a proteção de tela nem
+/// dorme (era o relato de quem deixava um filme ou o menu aberto). Vale para esta thread, a da
+/// interface, e some sozinho quando o app fecha.
+#[cfg(windows)]
+fn manter_tela_acesa() {
+    use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
+    unsafe {
+        SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+    }
+}
+
+#[cfg(not(windows))]
+fn manter_tela_acesa() {}
+
 fn main() -> eframe::Result<()> {
     diagnostico::iniciar();
     novos_episodios::iniciar();
@@ -817,7 +831,24 @@ impl App {
         if detectar_gpu(cc) == "NVIDIA GPU" {
             mpv::preferir_hwdec("d3d11va-copy");
         }
-        diagnostico::etapa(&format!("decodificação por hardware pedida: {}", if diagnostico::nivel() >= 1 { "no (modo seguro)" } else if detectar_gpu(cc) == "NVIDIA GPU" { "d3d11va-copy" } else { "auto-copy-safe" }));
+        // AMD Radeon: com a decodificação pela GPU o quadro saía todo azul (relatos de vários
+        // usuários, qualquer título). Decodifica no processador, que sempre mostra a imagem.
+        // Quem quiser tentar a GPU grava `hwdec.txt` na pasta de dados com um destes valores:
+        // auto-copy-safe, d3d11va-copy, dxva2-copy ou no.
+        if detectar_gpu(cc) == "AMD Radeon GPU" {
+            mpv::preferir_hwdec("no");
+        }
+        if let Ok(texto) = std::fs::read_to_string(catalogo::pasta().join("hwdec.txt")) {
+            match texto.trim() {
+                "auto-copy-safe" => mpv::preferir_hwdec("auto-copy-safe"),
+                "d3d11va-copy" => mpv::preferir_hwdec("d3d11va-copy"),
+                "dxva2-copy" => mpv::preferir_hwdec("dxva2-copy"),
+                "no" => mpv::preferir_hwdec("no"),
+                _ => {}
+            }
+        }
+        manter_tela_acesa();
+        diagnostico::etapa(&format!("decodificação por hardware pedida: {}", mpv::hwdec_pedido()));
         let (mpv, erro_do_mpv) = match mpv::Mpv::novo(&caminho_do_mpv()) {
             Ok(m) => (Some(std::sync::Arc::new(m)), None),
             Err(e) => (None, Some(e)),
