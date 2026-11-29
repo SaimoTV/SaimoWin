@@ -162,6 +162,14 @@ pub fn grade_tela(app: &mut App, ui: &mut egui::Ui) {
                                 mudou = true;
                             }
                         }
+                        ui.add_space(12.0);
+                        for (rotulo, valor) in [("Já assisti", 1u8), ("Não assisti", 2)] {
+                            let ativo = app.filtro_vistos == valor;
+                            if pilula(ui, None, rotulo, ativo, 34.0).on_hover_text("Assistidos").clicked() {
+                                app.filtro_vistos = if ativo { 0 } else { valor };
+                                mudou = true;
+                            }
+                        }
                         if mudou {
                             app.foco_vod = 0;
                         }

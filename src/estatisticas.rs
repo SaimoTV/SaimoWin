@@ -63,6 +63,11 @@ pub fn marcar_visto(titulo: &str) {
     }
 }
 
+/// Os títulos vistos até o fim (filmes) e os episódios vistos (`Série · T1 E2`).
+pub fn vistos() -> Vec<String> {
+    com(|d| d.vistos.iter().cloned().collect())
+}
+
 pub fn resumo() -> String {
     com(|d| {
         let min = (d.segundos / 60.0) as u64;

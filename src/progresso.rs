@@ -292,3 +292,57 @@ pub fn falta(marca: &Marca) -> String {
         format!("faltam {minutos} min")
     }
 }
+
+/// Os títulos que a pessoa já assistiu, para o filtro "Assistidos" da grade: `f|título` dos
+/// filmes vistos até o fim e `s|título` das séries com qualquer episódio tocado ou visto.
+/// O título vai em minúsculas e sem o ano. Guardado e refeito só quando algo muda.
+pub fn assistidos() -> std::sync::Arc<std::collections::HashSet<String>> {
+    use std::collections::HashSet;
+    use std::sync::Arc;
+    static CACHE: Mutex<Option<(u64, usize, Arc<HashSet<String>>)>> = Mutex::new(None);
+    let vistos = crate::estatisticas::vistos();
+    let versao = versao();
+    let mut guarda = CACHE.lock().unwrap();
+    if let Some((v, n, conjunto)) = guarda.as_ref() {
+        if *v == versao && *n == vistos.len() {
+            return conjunto.clone();
+        }
+    }
+    let mut conjunto = HashSet::new();
+    let mut somar = |chave: &str| {
+        // "Série · T1 E2" é episódio; sem o " · T" é filme.
+        match chave.find(" · T") {
+            Some(i) => conjunto.insert(format!("s|{}", base(&chave[..i]))),
+            None => conjunto.insert(format!("f|{}", base(chave))),
+        };
+    };
+    for v in &vistos {
+        somar(v);
+    }
+    for (t, _, _, _) in todas() {
+        // O que está pela metade só conta se for episódio de série.
+        if t.contains(" · T") {
+            somar(&t);
+        }
+    }
+    let conjunto = Arc::new(conjunto);
+    *guarda = Some((versao, vistos.len(), conjunto.clone()));
+    conjunto
+}
+
+fn base(titulo: &str) -> String {
+    let t = titulo.trim().to_lowercase();
+    // Tira "(2019)" ou " 2019" do fim.
+    let sem = t.trim_end_matches(')');
+    let sem = sem.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digitos = &t.trim_end_matches(')')[sem.len()..];
+    if digitos.len() == 4 && (digitos.starts_with("19") || digitos.starts_with("20")) {
+        return sem.trim_end().trim_end_matches('(').trim_end().to_string();
+    }
+    t
+}
+
+/// O título (e se é série) já foi assistido?
+pub fn foi_assistido(titulo: &str, serie: bool) -> bool {
+    assistidos().contains(&format!("{}|{}", if serie { "s" } else { "f" }, base(titulo)))
+}

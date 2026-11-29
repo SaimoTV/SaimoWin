@@ -771,6 +771,7 @@ fn barra_do_ao_vivo(app: &mut App, ui: &mut egui::Ui, area: Rect) {
         }
         menu_de_fontes(app, ui);
         menu_de_faixas(app, ui);
+        menu_de_brilho(ui);
         comuns(app, ui);
     });
 }
@@ -934,6 +935,7 @@ fn player(app: &mut App, ui: &mut egui::Ui, janela: Rect) {
         menu_de_faixas(app, ui);
         menu_de_fontes(app, ui);
         menu_de_velocidade(app, ui);
+        menu_de_brilho(ui);
         if let Some(titulo) = app.tocando_vod.as_ref().map(|f| f.titulo.clone()) {
             if pilula(ui, Some(Icone::Certo), "Visto", false, 46.0).on_hover_text("Marcar como visto").clicked() {
                 crate::progresso::marcar_visto(&titulo);
@@ -1244,6 +1246,23 @@ fn menu_de_fontes(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if ui.selectable_label(i == atual, partes.join(" · ")).clicked() {
                     app.escolher_fonte(i);
+                }
+            }
+        });
+}
+
+/// Brilho do app em degraus, ao lado da velocidade: quem assiste não precisa ir a Ajustes.
+fn menu_de_brilho(ui: &mut egui::Ui) {
+    let atual = crate::brilho::valor();
+    let resposta = pilula(ui, Some(Icone::Brilho), &format!("{atual}%"), atual < 100, 46.0).on_hover_text("Brilho");
+    egui::Popup::from_toggle_button_response(&resposta)
+        .align(egui::RectAlign::TOP_START)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
+            ui.set_min_width(110.0);
+            for v in [100u8, 85, 70, 55, 40, 25] {
+                if ui.selectable_label(atual == v, format!("{v}%")).clicked() {
+                    crate::brilho::definir(v as i64);
                 }
             }
         });

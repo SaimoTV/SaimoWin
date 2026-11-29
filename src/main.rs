@@ -675,6 +675,8 @@ struct App {
     pub rotulo_anos: String,
     pub filtro_idade: Option<i8>,
     pub filtro_nota: u8,
+    /// 0 todos, 1 só os já assistidos, 2 só os não assistidos.
+    pub filtro_vistos: u8,
     pub info: info_titulos::InfoDosTitulos,
     /// Animes, doramas, novelas e kids do acervo (categorias.txt).
     pub categorias: categorias_vod::CategoriasVod,
@@ -1014,6 +1016,7 @@ impl App {
             rotulo_anos: String::new(),
             filtro_idade: None,
             filtro_nota: 0,
+            filtro_vistos: 0,
             info: info_titulos::InfoDosTitulos::default(),
             categorias: categorias_vod::CategoriasVod::default(),
             novelinhas: novelinhas::Novelinhas::default(),
@@ -3615,6 +3618,8 @@ impl App {
         self.filtro_anos.hash(&mut h);
         self.filtro_idade.hash(&mut h);
         self.filtro_nota.hash(&mut h);
+        self.filtro_vistos.hash(&mut h);
+        if self.filtro_vistos != 0 { progresso::versao().hash(&mut h); }
         self.info.vazio().hash(&mut h);
         self.favoritos_vod.hash(&mut h);
         (self.acervo.len(), self.filmes.len(), self.series.len()).hash(&mut h);
@@ -3709,6 +3714,9 @@ impl App {
 
     /// O título passa nos filtros de ano, idade e nota da grade?
     fn passa_filtros(&self, titulo: &str, serie: bool, ano_do_indice: &str) -> bool {
+        if self.filtro_vistos != 0 && progresso::foi_assistido(titulo, serie) != (self.filtro_vistos == 1) {
+            return false;
+        }
         if self.filtro_anos.is_none() && self.filtro_idade.is_none() && self.filtro_nota == 0 {
             return true;
         }
