@@ -8,7 +8,7 @@ Aplicativo nativo: janela, lista e letreiro desenhados pela GPU (egui sobre
 OpenGL) e vídeo pelo mpv. Não há navegador nem página HTML em lugar nenhum.
 
 Versão atual: **2.0.0**. O instalador sai no release único de
-[SaimoPlayer](https://github.com/SaimoTV/SaimoPlayer/releases/latest), e o
+[SaimoPlayer](https://github.com/SaimoTV/saimo-downloads/releases/latest), e o
 programa avisa quando há versão nova, lendo o `versao.json` anexado à última release
 (`src/atualizacao.rs`, independente das listas)
 (só aceita links de release do GitHub).
