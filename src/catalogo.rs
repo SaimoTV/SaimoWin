@@ -159,7 +159,7 @@ pub fn pasta() -> PathBuf {
 /// Lê do disco o que foi baixado da última vez: a lista aparece na hora, mesmo
 /// sem rede, e a rede só a substitui quando chega.
 pub fn em_cache(arquivo: &str) -> Vec<Canal> {
-    std::fs::read_to_string(pasta().join(arquivo))
+    crate::protegido::ler(pasta().join(arquivo))
         .map(|t| parse(&t))
         .unwrap_or_default()
 }
@@ -172,7 +172,7 @@ pub fn baixar(arquivo: &str) -> Option<Vec<Canal>> {
     if canais.is_empty() {
         return None;
     }
-    let _ = std::fs::write(pasta().join(arquivo), &texto);
+    let _ = crate::protegido::gravar(pasta().join(arquivo), &texto);
     Some(canais)
 }
 

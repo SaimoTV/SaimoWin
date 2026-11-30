@@ -74,7 +74,7 @@ pub fn indice() -> Vec<Gaveta> {
     let mut gavetas = indice_publicado();
     // As listas do usuário somam as contagens de cada letra.
     for (_, pasta) in crate::minhas_listas::acervos_ativos() {
-        let Ok(texto) = std::fs::read_to_string(pasta.join("indice.txt")) else { continue };
+        let Ok(texto) = crate::protegido::ler(pasta.join("indice.txt")) else { continue };
         for linha in texto.lines() {
             let campos: Vec<&str> = linha.split('\t').collect();
             if campos.len() < 3 || campos[0].is_empty() {
@@ -101,7 +101,7 @@ fn indice_publicado() -> Vec<Gaveta> {
     // Sem endereço de filmes não há pedido de rede nem acervo.
     let Some(base) = crate::listas::filmes() else { return Vec::new() };
     let texto = crate::rede::texto(&format!("{base}indice.txt")).or_else(|| {
-        std::fs::read_to_string(pasta().join("indice.txt")).ok()
+        crate::protegido::ler(pasta().join("indice.txt")).ok()
     });
     let Some(texto) = texto else { return Vec::new() };
 
@@ -126,18 +126,18 @@ fn indice_publicado() -> Vec<Gaveta> {
         // Bases novas invalidam as fatias guardadas: elas apontam por número.
         let marca = pasta().join("bases.txt");
         let atual = bases.join("\n");
-        let bases_mudaram = std::fs::read_to_string(&marca).map(|a| a != atual).unwrap_or(false);
+        let bases_mudaram = crate::protegido::ler(&marca).map(|a| a != atual).unwrap_or(false);
         // O índice muda a cada atualização do acervo (as contagens de cada
         // letra): as fatias e as fichas guardadas são de antes, e sem isto o
         // título novo nunca aparecia, nem a capa dele.
-        let indice_mudou = std::fs::read_to_string(pasta().join("indice.txt"))
+        let indice_mudou = crate::protegido::ler(pasta().join("indice.txt"))
             .map(|a| a != texto)
             .unwrap_or(false);
         if bases_mudaram || indice_mudou {
             limpar_fatias();
         }
-        let _ = std::fs::write(&marca, &atual);
-        let _ = std::fs::write(pasta().join("indice.txt"), &texto);
+        let _ = crate::protegido::gravar(&marca, &atual);
+        let _ = crate::protegido::gravar(pasta().join("indice.txt"), &texto);
         *BASES.lock().unwrap() = bases;
     }
     gavetas
@@ -183,7 +183,7 @@ pub fn arquivo_publico(nome: &str) -> Option<String> {
 fn arquivo_de(origem: Option<&std::path::Path>, nome: &str) -> Option<String> {
     match origem {
         None => arquivo(nome),
-        Some(pasta) => std::fs::read_to_string(pasta.join(crate::acervo_lista::nome_no_disco(nome))).ok(),
+        Some(pasta) => crate::protegido::ler(pasta.join(crate::acervo_lista::nome_no_disco(nome))).ok(),
     }
 }
 
@@ -197,7 +197,7 @@ fn origens() -> Vec<Option<std::path::PathBuf>> {
 fn arquivo(nome: &str) -> Option<String> {
     let base = crate::listas::filmes()?;
     let local = pasta().join(nome.replace("%23", "hash"));
-    if let Ok(texto) = std::fs::read_to_string(&local) {
+    if let Ok(texto) = crate::protegido::ler(&local) {
         if !texto.is_empty() {
             return Some(texto);
         }
@@ -206,7 +206,7 @@ fn arquivo(nome: &str) -> Option<String> {
     if let Some(pai) = local.parent() {
         let _ = std::fs::create_dir_all(pai);
     }
-    let _ = std::fs::write(&local, &texto);
+    let _ = crate::protegido::gravar(&local, &texto);
     Some(texto)
 }
 
@@ -316,8 +316,8 @@ fn colecao_bruto(tipo: &str) -> Vec<(Serie, Vec<Episodio>)> {
     let local = pasta().join(&nome);
     let texto = crate::rede::texto(&format!("{base}{nome}")).inspect(|texto| {
         if let Some(pai) = local.parent() { let _ = std::fs::create_dir_all(pai); }
-        let _ = std::fs::write(&local, texto);
-    }).or_else(|| std::fs::read_to_string(&local).ok());
+        let _ = crate::protegido::gravar(&local, texto);
+    }).or_else(|| crate::protegido::ler(&local).ok());
     let Some(texto) = texto else {
         return Vec::new();
     };

@@ -524,3 +524,12 @@ Remoções (3.3.3): o que sai do Continue assistindo (a série sai inteira), dos
 ## Licença
 
 Código aberto sob a licença MIT (arquivo `LICENSE`). Bibliotecas de terceiros seguem as licenças delas.
+
+## Arquivos protegidos (3.5.3)
+
+Fontes, listas, add-ons, contas e caches com endereços ficam cifrados em
+`%APPDATA%\SaimoTV` (`src/protegido.rs`, ChaCha20-Poly1305; a chave fica em `chave.bin`,
+protegida pelo Windows/DPAPI). Arquivos antigos em texto puro ainda abrem e passam a ser
+cifrados na próxima gravação. Add-on removido é anotado em `saimo_addons_removidos_v1.json`
+e viaja como `addonsRemovidos` na sincronia. Categorias de canais: a roda do mouse, sobre
+a faixa de categorias, rola para o lado.

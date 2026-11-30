@@ -545,7 +545,7 @@ fn agora() -> u64 {
 }
 
 fn ler_indice() -> Vec<Lista> {
-    std::fs::read_to_string(pasta().join("indice.json"))
+    crate::protegido::ler(pasta().join("indice.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
@@ -553,7 +553,7 @@ fn ler_indice() -> Vec<Lista> {
 
 fn gravar_indice(listas: &[Lista]) {
     if let Ok(t) = serde_json::to_string(listas) {
-        let _ = std::fs::write(pasta().join("indice.json"), t);
+        let _ = crate::protegido::gravar(pasta().join("indice.json"), t);
     }
 }
 
@@ -563,7 +563,7 @@ fn arquivo_da(id: &str) -> PathBuf {
 
 fn gravar_canais(id: &str, canais: &[CanalM3u]) {
     if let Ok(t) = serde_json::to_string(canais) {
-        let _ = std::fs::write(arquivo_da(id), t);
+        let _ = crate::protegido::gravar(arquivo_da(id), t);
     }
 }
 
@@ -583,7 +583,7 @@ pub fn acervos_ativos() -> Vec<(String, PathBuf)> {
 }
 
 fn ler_canais(id: &str) -> Vec<CanalM3u> {
-    std::fs::read_to_string(arquivo_da(id))
+    crate::protegido::ler(arquivo_da(id))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()

@@ -119,7 +119,7 @@ pub fn baixar() -> Generos {
     // O publicado e o de cada lista do usuário (capas e grupos dela).
     let mut texto = crate::vod::arquivo_publico("fichas.txt").unwrap_or_default();
     for (_, pasta) in crate::minhas_listas::acervos_ativos() {
-        if let Ok(t) = std::fs::read_to_string(pasta.join("fichas.txt")) {
+        if let Ok(t) = crate::protegido::ler(pasta.join("fichas.txt")) {
             texto.push('\n');
             texto.push_str(&t);
         }

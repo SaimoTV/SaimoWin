@@ -62,7 +62,7 @@ pub fn ler(texto: &str) -> Vec<Radio> {
 
 /// A última lista baixada, sem rede.
 pub fn locais() -> Vec<Radio> {
-    std::fs::read_to_string(crate::catalogo::pasta().join(ARQUIVO)).map(|t| ler(&t)).unwrap_or_default()
+    crate::protegido::ler(crate::catalogo::pasta().join(ARQUIVO)).map(|t| ler(&t)).unwrap_or_default()
 }
 
 /// A lista do repositório, guardada para a próxima vez. Nada quando a rede
@@ -74,13 +74,13 @@ pub fn baixar() -> Option<Vec<Radio>> {
     if lista.len() < 10 {
         return None;
     }
-    let _ = std::fs::write(crate::catalogo::pasta().join(ARQUIVO), &texto);
+    let _ = crate::protegido::gravar(crate::catalogo::pasta().join(ARQUIVO), &texto);
     Some(lista)
 }
 
 /// As ouvidas por último, da mais recente para a mais antiga.
 pub fn recentes() -> Vec<String> {
-    std::fs::read_to_string(crate::perfis::caminho(RECENTES))
+    crate::protegido::ler(crate::perfis::caminho(RECENTES))
         .map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect())
         .unwrap_or_default()
 }
@@ -90,7 +90,7 @@ pub fn ouviu(nome: &str) {
     lista.retain(|n| n != nome);
     lista.insert(0, nome.to_string());
     lista.truncate(12);
-    let _ = std::fs::write(crate::perfis::caminho(RECENTES), lista.join("\n"));
+    let _ = crate::protegido::gravar(crate::perfis::caminho(RECENTES), lista.join("\n"));
 }
 
 /// A letra da fileira de A a Z: números e símbolos juntos, antes do A.

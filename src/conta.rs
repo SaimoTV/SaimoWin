@@ -149,7 +149,7 @@ pub struct Conta {
 
 impl Conta {
     pub fn carregar() -> Conta {
-        let sessao: Sessao = std::fs::read_to_string(caminho()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let sessao: Sessao = crate::protegido::ler(caminho()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let (tx, rx) = channel();
         Conta {
             sessao,
@@ -184,7 +184,7 @@ impl Conta {
         if self.sessao.token.is_none() {
             let _ = std::fs::remove_file(caminho());
         } else if let Ok(t) = serde_json::to_string(&self.sessao) {
-            let _ = std::fs::write(caminho(), t);
+            let _ = crate::protegido::gravar(caminho(), t);
         }
     }
 

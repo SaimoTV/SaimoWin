@@ -123,7 +123,7 @@ fn pasta() -> PathBuf {
 }
 
 fn ler_do_disco(lista: Lista) -> Option<String> {
-    let texto = std::fs::read_to_string(pasta().join(lista.arquivo())).ok();
+    let texto = crate::protegido::ler(pasta().join(lista.arquivo())).ok();
     interpretar(texto.as_deref(), lista)
 }
 
@@ -178,10 +178,10 @@ pub fn guardar(lista: Lista, base: Option<&str>) {
     let caminho = pasta().join(lista.arquivo());
     match base {
         Some(b) => {
-            let _ = std::fs::write(&caminho, b);
+            let _ = crate::protegido::gravar(&caminho, b);
         }
         None => {
-            let _ = std::fs::write(&caminho, DESATIVADO);
+            let _ = crate::protegido::gravar(&caminho, DESATIVADO);
         }
     }
     if let Ok(mut l) = LIDOS.write() {
@@ -196,11 +196,11 @@ pub fn guardar(lista: Lista, base: Option<&str>) {
 /// Quando os endereços foram escolhidos (ms; 0 = nunca). Na sincronia pelo
 /// Saimo Connect vale o mais recente.
 pub fn escolhidos_em() -> i64 {
-    std::fs::read_to_string(pasta().join("listas-em.txt")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0)
+    crate::protegido::ler(pasta().join("listas-em.txt")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0)
 }
 
 pub fn definir_escolhidos_em(em: i64) {
-    let _ = std::fs::write(pasta().join("listas-em.txt"), em.to_string());
+    let _ = crate::protegido::gravar(pasta().join("listas-em.txt"), em.to_string());
 }
 
 /// Confere se o endereço serve a lista (200 no arquivo de teste). Rede: fora da thread do desenho.
@@ -233,7 +233,7 @@ pub fn migrar() {
     }
     apagar_dados(Lista::Canais);
     apagar_dados(Lista::Filmes);
-    let _ = std::fs::write(marca, "1");
+    let _ = crate::protegido::gravar(marca, "1");
 }
 
 #[cfg(test)]

@@ -136,9 +136,17 @@ fn lista(app: &mut App, ui_pai: &mut egui::Ui) {
                 .collect();
             ui.add_space(10.0);
             let mut pular_para: Option<f32> = None;
-            egui::ScrollArea::horizontal()
+            // Mouse comum só gira na vertical: a roda, sobre as categorias, anda para o lado
+            // (sem isto, as categorias além da borda do painel não dava para alcançar).
+            let id_roda = egui::Id::new("secoes-canais-roda");
+            let pendente: Option<f32> = ui.data_mut(|d| d.remove_temp(id_roda));
+            let mut area = egui::ScrollArea::horizontal()
                 .id_salt("secoes-canais")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+            if let Some(x) = pendente {
+                area = area.horizontal_scroll_offset(x);
+            }
+            let saida = area
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -154,6 +162,15 @@ fn lista(app: &mut App, ui_pai: &mut egui::Ui) {
                         }
                     });
                 });
+            if ui.rect_contains_pointer(saida.inner_rect) {
+                let roda = ui.input(|i| i.smooth_scroll_delta);
+                let passo = if roda.x.abs() > roda.y.abs() { roda.x } else { roda.y };
+                if passo != 0.0 {
+                    let x = (saida.state.offset.x - passo).max(0.0);
+                    ui.data_mut(|d| d.insert_temp(id_roda, x));
+                    ui.ctx().request_repaint();
+                }
+            }
             ui.add_space(8.0);
 
             let tocando = app.tocando.as_ref().map(|t| t.canal);

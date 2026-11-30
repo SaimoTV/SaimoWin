@@ -93,7 +93,7 @@ fn lembradas() -> std::sync::MutexGuard<'static, Option<std::collections::HashMa
     let mut g = LEMBRADAS.lock().unwrap();
     if g.is_none() {
         *g = Some(
-            std::fs::read_to_string(arquivo_lembradas())
+            crate::protegido::ler(arquivo_lembradas())
                 .ok()
                 .and_then(|t| serde_json::from_str(&t).ok())
                 .unwrap_or_default(),
@@ -117,6 +117,6 @@ pub fn lembrar_do_canal(nome: &str, url: &str) {
     }
     mapa.insert(nome.to_string(), url.to_string());
     if let Ok(t) = serde_json::to_string(mapa) {
-        let _ = std::fs::write(arquivo_lembradas(), t);
+        let _ = crate::protegido::gravar(arquivo_lembradas(), t);
     }
 }

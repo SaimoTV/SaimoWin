@@ -41,7 +41,7 @@ impl Novelinhas {
             texto.push_str(&format!("#EXTINF:-1,{} - Episódio {ep}\n{}\n", n.titulo, self.url(n, ep)));
         }
         let caminho = std::env::temp_dir().join(format!("saimo-novelinha-{}.m3u", n.id));
-        std::fs::write(&caminho, texto).ok()?;
+        crate::protegido::gravar(&caminho, texto).ok()?;
         Some(caminho)
     }
 }

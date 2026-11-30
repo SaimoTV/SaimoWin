@@ -158,7 +158,7 @@ pub fn gravar(pasta: &Path, itens: &[ItemVod]) -> Resumo {
         return Resumo::default();
     }
     let escrever = |nome: &str, texto: &str| {
-        let _ = std::fs::write(tmp.join(nome_no_disco(nome)), texto);
+        let _ = crate::protegido::gravar(tmp.join(nome_no_disco(nome)), texto);
     };
     let mut indice = String::new();
     let mut busca = String::new();
@@ -239,19 +239,19 @@ mod testes {
 
     #[test]
     fn monta_o_acervo_do_gabarito() {
-        let texto = std::fs::read_to_string("tests/dados/classificar.m3u").unwrap();
+        let texto = crate::protegido::ler("tests/dados/classificar.m3u").unwrap();
         let (canais, vod) = crate::minhas_listas::ler_tudo(&texto);
         let pasta = std::env::temp_dir().join(format!("saimo-acervo-teste-{}", std::process::id()));
         let r = gravar(&pasta, &vod);
         assert_eq!(canais.len(), 7);
         assert_eq!(r, Resumo { filmes: 7, series: 11 });
-        let indice = std::fs::read_to_string(pasta.join("indice.txt")).unwrap();
+        let indice = crate::protegido::ler(pasta.join("indice.txt")).unwrap();
         assert!(indice.contains("V\t1\t0\t0"), "{indice}");
-        let filmes_v = std::fs::read_to_string(pasta.join("filmes-V.txt")).unwrap();
+        let filmes_v = crate::protegido::ler(pasta.join("filmes-V.txt")).unwrap();
         assert!(filmes_v.starts_with("Vítimas do Dia\tleg=") && filmes_v.contains("\tdub="), "{filmes_v}");
-        let hash = std::fs::read_to_string(pasta.join("series-hash-0.txt")).unwrap();
+        let hash = crate::protegido::ler(pasta.join("series-hash-0.txt")).unwrap();
         assert!(hash.starts_with("@3 Palavrinhas\t\n1\t1\tdub\t"), "{hash}");
-        let busca = std::fs::read_to_string(pasta.join("busca.txt")).unwrap();
+        let busca = crate::protegido::ler(pasta.join("busca.txt")).unwrap();
         assert!(busca.contains("Avenida Brasil\ts\tA\t2012"), "{busca}");
         let _ = std::fs::remove_dir_all(&pasta);
     }

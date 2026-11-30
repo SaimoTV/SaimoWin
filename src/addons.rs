@@ -148,6 +148,9 @@ pub struct AddonInstalado {
     pub enabled: bool,
     #[serde(default)]
     pub order: usize,
+    /// Quando entrou (ms). Só um add-on adicionado depois da remoção volta pela sincronia.
+    #[serde(default, rename = "addedAt")]
+    pub added_at: u64,
     pub manifest: Manifest,
 }
 
@@ -602,7 +605,7 @@ pub fn parsear_manifesto(json: &Value) -> Result<Manifest, String> {
 }
 
 pub fn carregar_em(caminho: &Path) -> Vec<AddonInstalado> {
-    let Ok(texto) = std::fs::read_to_string(caminho) else {
+    let Ok(texto) = crate::protegido::ler(caminho) else {
         return Vec::new();
     };
     let mut lista = serde_json::from_str::<ArquivoAddons>(&texto)
@@ -621,7 +624,7 @@ pub fn salvar_em(caminho: &Path, lista: &[AddonInstalado]) -> Result<(), String>
         addons: lista.to_vec(),
     })
     .map_err(|e| format!("Falha ao serializar addons: {e}"))?;
-    std::fs::write(caminho, corpo).map_err(|e| format!("Falha ao salvar addons: {e}"))
+    crate::protegido::gravar(caminho, corpo).map_err(|e| format!("Falha ao salvar addons: {e}"))
 }
 
 pub fn todos() -> Vec<AddonInstalado> {
@@ -662,6 +665,7 @@ pub fn adicionar_manifesto_em(
         transport_url: transport_url.to_string(),
         enabled: true,
         order: ordem,
+        added_at: agora_ms(),
         manifest,
     };
     lista.push(novo.clone());
@@ -742,6 +746,101 @@ pub fn mover(transport_url: &str, delta: isize) -> bool {
     true
 }
 
+fn agora_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+// MARK: - Remoções (a sincronia da conta não pode trazer de volta o que se tirou)
+
+const ARQUIVO_REMOVIDOS: &str = "saimo_addons_removidos_v1.json";
+const VIDA_REMOCAO_MS: u64 = 180 * 24 * 3600 * 1000;
+
+fn chave_url(url: &str) -> String {
+    url.trim().to_lowercase()
+}
+
+fn arquivo_removidos() -> PathBuf {
+    crate::catalogo::pasta().join(ARQUIVO_REMOVIDOS)
+}
+
+/// Endereço -> quando foi removido, sem as remoções velhas demais.
+fn carregar_removidos_em(caminho: &Path) -> HashMap<String, u64> {
+    let limite = agora_ms().saturating_sub(VIDA_REMOCAO_MS);
+    let lista: Vec<Value> = crate::protegido::ler(caminho)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let mut mapa = HashMap::new();
+    for r in lista {
+        let url = r.get("url").and_then(Value::as_str).map(chave_url).unwrap_or_default();
+        let em = r.get("em").and_then(Value::as_u64).unwrap_or(0);
+        if !url.is_empty() && em > limite && em > mapa.get(&url).copied().unwrap_or(0) {
+            mapa.insert(url, em);
+        }
+    }
+    mapa
+}
+
+fn gravar_removidos_em(caminho: &Path, mapa: &HashMap<String, u64>) {
+    let lista: Vec<Value> = mapa.iter().map(|(u, em)| json!({"url": u, "em": em})).collect();
+    if let Ok(t) = serde_json::to_string(&lista) {
+        let _ = crate::protegido::gravar(caminho, t);
+    }
+}
+
+fn anotar_removido_em(caminho: &Path, url: &str) {
+    let mut m = carregar_removidos_em(caminho);
+    m.insert(chave_url(url), agora_ms());
+    gravar_removidos_em(caminho, &m);
+}
+
+/// Para o pacote da sincronia: `[{url, em}]`.
+pub fn removidos_para_pacote() -> Vec<Value> {
+    carregar_removidos_em(&arquivo_removidos())
+        .into_iter()
+        .map(|(url, em)| json!({"url": url, "em": em}))
+        .collect()
+}
+
+/// Junta as remoções que chegaram e tira da lista daqui o que saiu depois de entrar.
+pub fn juntar_removidos_em(caminho_removidos: &Path, caminho_addons: &Path, recebidos: Option<&Vec<Value>>) -> bool {
+    let mut m = carregar_removidos_em(caminho_removidos);
+    if let Some(arr) = recebidos {
+        for r in arr {
+            let url = r.get("url").and_then(Value::as_str).map(chave_url).unwrap_or_default();
+            let em = r.get("em").and_then(Value::as_u64).unwrap_or(0);
+            if !url.is_empty() && em > m.get(&url).copied().unwrap_or(0) {
+                m.insert(url, em);
+            }
+        }
+        gravar_removidos_em(caminho_removidos, &m);
+    }
+    let atual = carregar_em(caminho_addons);
+    let sobram: Vec<AddonInstalado> = atual
+        .iter()
+        .filter(|a| m.get(&chave_url(&a.transport_url)).copied().unwrap_or(0) < a.added_at)
+        .cloned()
+        .collect();
+    if sobram.len() == atual.len() {
+        return false;
+    }
+    let _ = salvar_em(caminho_addons, &sobram);
+    true
+}
+
+pub fn juntar_removidos(recebidos: Option<&Vec<Value>>) -> bool {
+    let mudou = juntar_removidos_em(&arquivo_removidos(), &arquivo_addons(), recebidos);
+    if mudou {
+        if let Ok(mut g) = store().write() {
+            *g = carregar_em(&arquivo_addons());
+        }
+    }
+    mudou
+}
+
 pub fn remover(transport_url: &str) -> bool {
     let caminho = arquivo_addons();
     let Ok(mut g) = store().write() else { return false };
@@ -750,6 +849,7 @@ pub fn remover(transport_url: &str) -> bool {
     if g.len() == antes {
         return false;
     }
+    anotar_removido_em(&arquivo_removidos(), transport_url);
     for (idx, item) in g.iter_mut().enumerate() {
         item.order = idx;
     }
@@ -766,6 +866,8 @@ pub fn para_connect_de(lista: &[AddonInstalado]) -> Vec<Value> {
                 "transportUrl": a.transport_url,
                 "enabled": a.enabled,
                 "order": a.order,
+                "addedAt": a.added_at,
+                "adicionadoEm": a.added_at,
                 "cachedId": a.manifest.id,
                 "cachedName": a.manifest.name,
                 "cachedVersion": a.manifest.version,
@@ -848,10 +950,16 @@ pub fn aplicar_do_connect_em(caminho: &Path, entrada: &[Value]) -> Vec<AddonInst
                 behavior_hints: None,
             }
         };
+        let added_at = item
+            .get("adicionadoEm")
+            .and_then(Value::as_u64)
+            .max(item.get("addedAt").and_then(Value::as_u64))
+            .unwrap_or(0);
         nova.push(AddonInstalado {
             transport_url: url,
             enabled,
             order,
+            added_at,
             manifest,
         });
     }

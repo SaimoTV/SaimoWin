@@ -79,8 +79,8 @@ pub fn novidades() -> Option<Vec<Fila>> {
         return None;
     }
     let local = arquivo();
-    let igual = std::fs::read_to_string(&local).map(|g| g == baixado).unwrap_or(false);
-    let _ = std::fs::write(&local, &baixado);
+    let igual = crate::protegido::ler(&local).map(|g| g == baixado).unwrap_or(false);
+    let _ = crate::protegido::gravar(&local, &baixado);
     if igual {
         return None;
     }
@@ -101,7 +101,7 @@ fn texto() -> Option<String> {
         .map(|idade| idade < VALIDADE)
         .unwrap_or(false);
     if fresco {
-        if let Ok(guardado) = std::fs::read_to_string(&local) {
+        if let Ok(guardado) = crate::protegido::ler(&local) {
             if !guardado.trim().is_empty() {
                 return Some(guardado);
             }
@@ -111,13 +111,13 @@ fn texto() -> Option<String> {
     if let Some(base) = crate::listas::filmes() {
         if let Some(baixado) = crate::rede::texto(&format!("{base}{ARQUIVO}")) {
             if !baixado.trim().is_empty() {
-                let _ = std::fs::write(&local, &baixado);
+                let _ = crate::protegido::gravar(&local, &baixado);
                 return Some(baixado);
             }
         }
     }
     // Rede fora: o que está em disco, mesmo vencido, é melhor que nada.
-    std::fs::read_to_string(&local).ok()
+    crate::protegido::ler(&local).ok()
 }
 
 fn ler(texto: &str) -> Vec<Fila> {

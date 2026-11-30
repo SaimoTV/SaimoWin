@@ -137,14 +137,14 @@ fn uuid_novo() -> String {
 
 fn ler_ou_criar_id() -> String {
     let caminho = crate::catalogo::pasta().join(ARQUIVO_ID);
-    if let Ok(id) = std::fs::read_to_string(&caminho) {
+    if let Ok(id) = crate::protegido::ler(&caminho) {
         let id = id.trim().to_string();
         if !id.is_empty() {
             return id;
         }
     }
     let id = uuid_novo();
-    let _ = std::fs::write(&caminho, &id);
+    let _ = crate::protegido::gravar(&caminho, &id);
     id
 }
 
@@ -395,7 +395,7 @@ impl Servidor {
         let mut lista = self.confiaveis.lock().unwrap();
         if !lista.iter().any(|c| c == cid) {
             lista.push(cid.to_string());
-            let _ = std::fs::write(crate::catalogo::pasta().join(ARQUIVO_CELULARES), lista.join("\n"));
+            let _ = crate::protegido::gravar(crate::catalogo::pasta().join(ARQUIVO_CELULARES), lista.join("\n"));
         }
     }
 

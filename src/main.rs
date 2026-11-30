@@ -22,6 +22,7 @@ mod categorias_vod;
 mod novelinhas;
 mod ficha;
 mod catalogo;
+mod protegido;
 mod mpv;
 mod progresso;
 mod remocoes;

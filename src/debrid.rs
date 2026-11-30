@@ -78,7 +78,7 @@ fn cache() -> &'static RwLock<ConfigDebrid> {
 }
 
 pub fn carregar_em(caminho: &Path) -> ConfigDebrid {
-    std::fs::read_to_string(caminho)
+    crate::protegido::ler(caminho)
         .ok()
         .and_then(|t| serde_json::from_str::<ConfigDebrid>(&t).ok())
         .unwrap_or_default()
@@ -90,7 +90,7 @@ pub fn salvar_em(caminho: &Path, cfg: &ConfigDebrid) -> Result<(), String> {
     }
     let texto = serde_json::to_string_pretty(cfg)
         .map_err(|e| format!("Falha ao serializar config Debrid: {e}"))?;
-    std::fs::write(caminho, texto).map_err(|e| format!("Falha ao salvar config Debrid: {e}"))
+    crate::protegido::gravar(caminho, texto).map_err(|e| format!("Falha ao salvar config Debrid: {e}"))
 }
 
 pub fn config() -> ConfigDebrid {

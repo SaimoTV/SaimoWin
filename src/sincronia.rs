@@ -130,6 +130,7 @@ impl App {
             &crate::debrid::config(),
         );
         pacote["perfis"] = json!(perfis);
+        pacote["addonsRemovidos"] = json!(crate::addons::removidos_para_pacote());
         pacote["perfisRemovidos"] = json!(crate::perfis::remocoes_para_pacote());
         if !reg_listas.rem.is_empty() {
             pacote["listas"]["minhasRemovidas"] = json!(reg_listas.rem);
@@ -375,8 +376,12 @@ impl App {
         if let Some(l) = msg.get("listas") {
             self.aplicar_listas_recebidas(l);
         }
+        let removidos = msg.get("addonsRemovidos").and_then(Value::as_array);
         if let Some(arr) = msg.get("addons").and_then(Value::as_array) {
             crate::addons::aplicar_do_connect(arr);
+            crate::addons::juntar_removidos(removidos);
+            self.atualizar_descoberta_addons();
+        } else if removidos.is_some() && crate::addons::juntar_removidos(removidos) {
             self.atualizar_descoberta_addons();
         }
         if let Some(d) = msg.get("debrid").filter(|v| v.is_object()) {
