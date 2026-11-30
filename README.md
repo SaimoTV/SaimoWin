@@ -533,3 +533,10 @@ protegida pelo Windows/DPAPI). Arquivos antigos em texto puro ainda abrem e pass
 cifrados na próxima gravação. Add-on removido é anotado em `saimo_addons_removidos_v1.json`
 e viaja como `addonsRemovidos` na sincronia. Categorias de canais: a roda do mouse, sobre
 a faixa de categorias, rola para o lado.
+
+## Instalador (3.5.3)
+
+`empacotar.sh` gera `dist/SaimoTV-Windows-Instalador.exe` (NSIS, `scripts/instalador.nsi`, precisa
+de `brew install makensis`). Instala só para o usuário em `%LOCALAPPDATA%\Programs\Saimo TV`, com
+atalhos e desinstalador. Fim do ZIP: aberto de dentro do compactador, o app ficava sem a DLL do mpv
+(o "Assistir" voltava sem abrir nada) e sem o OpenGL por software (erro "glutin ... ES context").
