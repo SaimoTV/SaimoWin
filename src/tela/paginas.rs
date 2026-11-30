@@ -66,6 +66,10 @@ pub enum Acao {
     ObraAddon(crate::addons_tela::ObraAddon),
     /// Uma novelinha (id): toca do primeiro episódio ao último.
     Novelinha(String),
+    /// Filtro dos Eventos: esporte (None = todos).
+    FiltroEsporte(Option<String>),
+    /// Filtro dos Eventos: campeonato (None = todos).
+    FiltroCampeonato(Option<String>),
 }
 
 #[derive(Clone, Debug)]
@@ -235,6 +239,8 @@ pub(super) fn executar(app: &mut App, acao: Acao) {
                 app.abrir_jogo(&nome)
             }
         }
+        Acao::FiltroEsporte(nome) => crate::eventos::escolher_esporte(nome),
+        Acao::FiltroCampeonato(nome) => crate::eventos::escolher_campeonato(nome),
         Acao::Radio(indice) => {
             if let Some(radio) = app.radios.get(indice).cloned() {
                 app.tocar_radio(radio);
@@ -885,7 +891,42 @@ fn jogos(app: &App) -> Vec<Fila> {
                 .collect();
             Fila { titulo: eventos::GRUPOS[grupo].to_string(), tipo: Tipo::Evento, cartoes }
         })
+        .chain(filtros_de_eventos(app))
         .collect()
+}
+
+/// As fileiras de filtro dos Eventos (esporte e campeonato), embaixo dos jogos.
+fn filtros_de_eventos(app: &App) -> Vec<Fila> {
+    let agora = eventos::agora();
+    let (esporte, campeonato) = eventos::filtro();
+    let chip = |nome: &str, qtd: Option<usize>, marcado: bool, acao: Acao| {
+        let titulo = match qtd { Some(n) => format!("{nome} ({n})"), None => nome.to_string() };
+        let heroi = Heroi::Texto {
+            titulo: "Filtrar eventos".into(),
+            meta: titulo.clone(),
+            sinopse: "Clique ou Enter filtra · \"Todos\" limpa o filtro".into(),
+            fundo_de: None,
+        };
+        let mut c = Cartao::novo(titulo, Imagem::Nenhuma, acao, heroi);
+        c.sub = if marcado { "Selecionado".into() } else { String::new() };
+        c.cor = if marcado { acento() } else { Color32::from_rgb(0x33, 0x41, 0x55) };
+        c.icone = Some(if marcado { Icone::Certo } else { Icone::Eventos });
+        c
+    };
+    let mut filas = Vec::new();
+    let esportes = eventos::esportes(&app.eventos, agora);
+    if esportes.len() > 1 || esporte.is_some() {
+        let mut cartoes = vec![chip("Todos", None, esporte.is_none(), Acao::FiltroEsporte(None))];
+        cartoes.extend(esportes.iter().map(|(e, n)| chip(e, Some(*n), esporte.as_deref() == Some(e), Acao::FiltroEsporte(Some(e.clone())))));
+        filas.push(Fila { titulo: "Filtrar por esporte".into(), tipo: Tipo::Secao, cartoes });
+    }
+    let campeonatos = eventos::campeonatos(&app.eventos, agora);
+    if campeonatos.len() > 1 || campeonato.is_some() {
+        let mut cartoes = vec![chip("Todos", None, campeonato.is_none(), Acao::FiltroCampeonato(None))];
+        cartoes.extend(campeonatos.iter().map(|(c, n)| chip(c, Some(*n), campeonato.as_deref() == Some(c), Acao::FiltroCampeonato(Some(c.clone())))));
+        filas.push(Fila { titulo: "Filtrar por campeonato".into(), tipo: Tipo::Secao, cartoes });
+    }
+    filas
 }
 
 fn cartao_de_radio(indice: usize, radio: &radios::Radio) -> Cartao {
@@ -1474,6 +1515,7 @@ pub(super) fn desenhar_cartao(app: &mut App, ui: &mut egui::Ui, rect: Rect, cart
     let dica = match &cartao.acao {
         Acao::Canal(n) if n.is_empty() => "Sem canal para assistir",
         Acao::Canal(_) => "Clique ou Enter assiste ao vivo",
+        Acao::FiltroEsporte(_) | Acao::FiltroCampeonato(_) => "Clique ou Enter filtra os jogos",
         Acao::Radio(_) => "Clique ou Enter para ouvir",
         Acao::Pagina(_) | Acao::Explorar(..) => "Clique ou Enter abre",
         Acao::Novelinha(_) => "Clique ou Enter assiste · N passa ao próximo episódio",

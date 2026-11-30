@@ -1,6 +1,6 @@
 #!/bin/bash
 # Monta o instalador do Windows a partir do Mac: executável, a biblioteca do
-# mpv e um instalador MSI que põe tudo no lugar.
+# mpv, o OpenGL por software e um instalador (NSIS) que põe tudo no lugar.
 #
 # Antes isto entregava um ZIP com os dois arquivos soltos, e quem clicava no
 # .exe de dentro da janela do compactador ganhava um programa sem vídeo: o
@@ -9,7 +9,7 @@
 #   ./empacotar.sh            usa a DLL já baixada em mpv/
 #   ./empacotar.sh --baixar   busca a DLL nova do mpv antes
 #
-# Precisa do wixl (brew install msitools).
+# Precisa do makensis (brew install makensis).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -79,11 +79,6 @@ Onde ficou instalado
 Seus favoritos e o ponto onde cada filme parou ficam em %APPDATA%\\SaimoTV, e
 a desinstalação pergunta antes de apagá-los.
 
-Arquivos necessários
-  Mantenha o executável na mesma pasta dos arquivos libmpv-2.dll, vulkan-1.dll
-  e saimo-torrent.exe (o tocador de torrent dos addons).
-  Se o Windows bloquear algum arquivo baixado, clique com botão direito nele,
-  vá em Propriedades e marque a opção "Desbloquear".
 
 Controle pelo celular (Saimo Connect)
   O app Saimo do celular, na mesma rede, acha este computador e controla os
@@ -94,17 +89,15 @@ Controle pelo celular (Saimo Connect)
 O aplicativo avisa quando sai versão nova e abre o download no navegador.
 TXT
 
-echo "==> montando o zip"
-rm -f dist/SaimoTV-Windows.zip
-cd dist && zip -r SaimoTV-Windows.zip SaimoTV && cd ..
-
-# O wixl não escreve a tabela de caracteres do banco, e sem ela o Windows lê os
-# acentos com a tabela da máquina — "instalação" vira "instalaÃ§Ã£o" em quem
-# não estiver no 1252. O texto já sai gravado em 1252; isto só o diz.
+echo "==> montando o instalador"
+command -v makensis >/dev/null || { echo "falta o makensis (brew install makensis)"; exit 1; }
+rm -f dist/SaimoTV-Windows.zip dist/SaimoTV-Instalador.msi dist/SaimoTV-Windows-Instalador.exe
+LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 makensis -V2 -INPUTCHARSET UTF8 -DVERSAO="$VERSAO" -DORIGEM="$PWD/dist/SaimoTV" -DICONE="$PWD/assets/saimo.ico" \
+  -DSAIDA="$PWD/dist/SaimoTV-Windows-Instalador.exe" scripts/instalador.nsi
 if [ -n "${SAIMO_ASSINAR:-}" ]; then
-  echo 'AVISO: O zip em si não é assinado, os arquivos dentro dele foram.'
+  "$SAIMO_ASSINAR" "dist/SaimoTV-Windows-Instalador.exe"
 fi
-( find dist/SaimoTV -type f | sort; echo dist/SaimoTV-Windows.zip ) | tr '\n' '\0' | xargs -0 shasum -a 256 > dist/SHA256SUMS.txt
+( find dist/SaimoTV -type f | sort; echo dist/SaimoTV-Windows-Instalador.exe ) | tr '\n' '\0' | xargs -0 shasum -a 256 > dist/SHA256SUMS.txt
 
-[ -f dist/SaimoTV-Windows.zip ] || { echo "o zip não foi gerado"; exit 1; }
-echo "pronto: dist/SaimoTV-Windows.zip ($(du -h dist/SaimoTV-Windows.zip | cut -f1))"
+[ -f dist/SaimoTV-Windows-Instalador.exe ] || { echo "o instalador não foi gerado"; exit 1; }
+echo "pronto: dist/SaimoTV-Windows-Instalador.exe ($(du -h dist/SaimoTV-Windows-Instalador.exe | cut -f1))"

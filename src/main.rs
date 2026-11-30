@@ -1559,7 +1559,12 @@ impl App {
         self.canal_parado = None;
         self.radio = None;
         self.episodios_no_player = false;
-        let Some(mpv) = self.mpv.as_ref() else { return };
+        let Some(mpv) = self.mpv.as_ref() else {
+            // Sem o reprodutor (libmpv-2.dll faltando ou bloqueada): antes voltava
+            // calado para a tela anterior. A aba de canais explica o que fazer.
+            self.aba = Aba::Canais;
+            return;
+        };
         let Some(url) = urls.get(fonte).cloned() else {
             telemetria::caiu("vod", &titulo, urls.len());
             self.aviso = Some((format!("{titulo}: nenhuma fonte abriu"), Instant::now()));

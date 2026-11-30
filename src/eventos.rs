@@ -137,11 +137,124 @@ pub fn buscar(canais: &[(String, Option<String>)]) -> Option<Vec<Jogo>> {
 /// Os jogos que ainda não acabaram, em ordem de início, separados pelos
 /// `GRUPOS`: o número é a posição do grupo. A busca filtra por time, liga e
 /// canal.
+// MARK: - Filtro por esporte e campeonato (as mesmas regras dos outros apps)
+
+/// (esporte, campeonato) escolhidos; vale até o app fechar.
+static FILTRO: std::sync::Mutex<(Option<String>, Option<String>)> = std::sync::Mutex::new((None, None));
+
+const REGRAS: &[(&[&str], &str)] = &[
+    (&["volei", "voleibol", "volleyball", "superliga", "vnl"], "Vôlei"),
+    (&["futsal", "lnf"], "Futsal"),
+    (&["nba", "nbb", "wnba", "basquete", "basketball", "euroleague", "euroliga", "fiba", "ncaab", "ncaaw", "acb", "lnb"], "Basquete"),
+    (&["nfl", "futebol americano", "ncaaf", "college football"], "Futebol americano"),
+    (&["ufc", "mma", "boxe", "boxing", "pfl", "bellator", "luta", "lutas", "wwe"], "Lutas"),
+    (&["formula", "f1", "f2", "f3", "motogp", "nascar", "stock car", "indy", "indycar", "rally", "wec", "automobilismo"], "Automobilismo"),
+    (&["atp", "wta", "tenis", "tennis", "wimbledon", "roland garros", "copa davis", "davis cup"], "Tênis"),
+    (&["nhl", "hoquei", "hockey"], "Hóquei"),
+    (&["mlb", "beisebol", "baseball"], "Beisebol"),
+    (&["handebol", "handball"], "Handebol"),
+    (&["golfe", "golf", "pga", "lpga"], "Golfe"),
+    (&["rugby"], "Rúgbi"),
+];
+
+fn sem_acento(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' => 'a',
+            'é' | 'ê' | 'è' | 'É' | 'Ê' => 'e',
+            'í' | 'Í' => 'i',
+            'ó' | 'ô' | 'õ' | 'Ó' | 'Ô' | 'Õ' => 'o',
+            'ú' | 'ü' | 'Ú' => 'u',
+            'ç' | 'Ç' => 'c',
+            _ => c,
+        })
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// Palavra (ou expressão) inteira dentro do texto.
+fn tem_palavra(texto: &str, palavra: &str) -> bool {
+    let mut inicio = 0;
+    while let Some(i) = texto[inicio..].find(palavra) {
+        let a = inicio + i;
+        let b = a + palavra.len();
+        let antes = texto[..a].chars().last().map_or(true, |c| !c.is_alphanumeric());
+        let depois = texto[b..].chars().next().map_or(true, |c| !c.is_alphanumeric());
+        if antes && depois {
+            return true;
+        }
+        inicio = b;
+    }
+    false
+}
+
+pub fn esporte_de(j: &Jogo) -> &'static str {
+    let t = sem_acento(&format!("{} {} {}", j.liga, j.casa, j.fora));
+    REGRAS
+        .iter()
+        .find(|(palavras, _)| palavras.iter().any(|p| tem_palavra(&t, p)))
+        .map(|(_, nome)| *nome)
+        .unwrap_or("Futebol")
+}
+
+pub fn campeonato_de(j: &Jogo) -> String {
+    if j.liga.trim().is_empty() { "Outros".into() } else { j.liga.trim().to_string() }
+}
+
+pub fn filtro() -> (Option<String>, Option<String>) {
+    FILTRO.lock().map(|g| g.clone()).unwrap_or((None, None))
+}
+
+pub fn escolher_esporte(nome: Option<String>) {
+    if let Ok(mut g) = FILTRO.lock() {
+        *g = (nome, None);
+    }
+}
+
+pub fn escolher_campeonato(nome: Option<String>) {
+    if let Ok(mut g) = FILTRO.lock() {
+        g.1 = nome;
+    }
+}
+
+fn passa(j: &Jogo, f: &(Option<String>, Option<String>)) -> bool {
+    f.0.as_deref().is_none_or(|e| esporte_de(j) == e) && f.1.as_deref().is_none_or(|c| campeonato_de(j) == c)
+}
+
+fn contar(nomes: impl Iterator<Item = String>) -> Vec<(String, usize)> {
+    let mut m: Vec<(String, usize)> = Vec::new();
+    for n in nomes {
+        match m.iter_mut().find(|(x, _)| *x == n) {
+            Some(par) => par.1 += 1,
+            None => m.push((n, 1)),
+        }
+    }
+    m.sort_by(|a, b| b.1.cmp(&a.1));
+    m
+}
+
+/// Esportes dos jogos que ainda não acabaram, com quantos jogos cada.
+pub fn esportes(jogos: &[Jogo], agora: i64) -> Vec<(String, usize)> {
+    contar(jogos.iter().filter(|j| !j.acabou(agora)).map(|j| esporte_de(j).to_string()))
+}
+
+/// Campeonatos (do esporte escolhido, se houver), com quantos jogos cada.
+pub fn campeonatos(jogos: &[Jogo], agora: i64) -> Vec<(String, usize)> {
+    let f = filtro();
+    contar(
+        jogos
+            .iter()
+            .filter(|j| !j.acabou(agora) && f.0.as_deref().is_none_or(|e| esporte_de(j) == e))
+            .map(campeonato_de),
+    )
+}
+
 pub fn agrupar(jogos: &[Jogo], agora: i64, busca: &str) -> Vec<(usize, Vec<Jogo>)> {
+    let f = filtro();
     let busca = crate::catalogo::chave_de_ordem(busca.trim());
     let mut restantes: Vec<&Jogo> = jogos
         .iter()
-        .filter(|j| !j.acabou(agora))
+        .filter(|j| !j.acabou(agora) && passa(j, &f))
         .filter(|j| {
             busca.is_empty()
                 || [&j.casa, &j.fora, &j.liga, &j.canal]

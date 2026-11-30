@@ -508,9 +508,9 @@ fn sem_mpv(app: &App, ui: &mut egui::Ui, area: Rect) {
     let (titulo, recado) = if do_zip {
         (
             "Descompacte a pasta antes de abrir",
-            "O Windows copiou só o programa para uma pasta temporária e deixou a libmpv-2.dll para trás. Clique com o \
-             botão direito no arquivo SaimoTV-Windows.zip, escolha \"Extrair tudo\" e abra o Saimo TV.exe de dentro da \
-             pasta extraída — ou baixe o instalador, que resolve isto de uma vez.".to_string(),
+            "O Windows copiou só o programa para uma pasta temporária e deixou a libmpv-2.dll para trás. Baixe o \
+             instalador do Saimo TV (SaimoTV-Windows-Instalador.exe) no site e instale: ele põe tudo no lugar e cria \
+             o atalho na área de trabalho.".to_string(),
         )
     } else if dll_existe {
         (

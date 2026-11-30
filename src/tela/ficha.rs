@@ -483,8 +483,8 @@ pub fn serie(app: &mut App, ui: &mut egui::Ui, serie: &vod::Serie) {
                     });
                     if let Some(f) = dados.as_ref().filter(|f| !f.sinopse.is_empty()) {
                         ui.add_space(16.0);
-                        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 96.0), Sense::hover());
-                        texto(ui.painter(), &f.sinopse, normal(16.0), branco(225), rect.min, rect.width(), 4, false);
+                        // Inteira, qualquer que seja o tamanho (antes cortava em 4 linhas).
+                        ui.label(egui::RichText::new(&f.sinopse).font(normal(16.0)).color(branco(225)));
                     }
                 });
             });
