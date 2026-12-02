@@ -162,25 +162,60 @@ pub fn atualizacao(app: &mut App, ctx: &egui::Context) {
                     });
                 }
                 ui.add_space(10.0);
-                ui.label(egui::RichText::new("O download abre no navegador. Depois é só fechar o Saimo TV e instalar por cima.").font(normal(13.0)).color(super::APAGADO));
-                ui.add_space(16.0);
-                ui.horizontal(|ui| {
-                    if botao(ui, Some(super::Icone::Baixar), "Baixar", true).clicked() {
-                        escolha = Some(true);
+                let sozinho = atualizacao::instala_sozinho(&versao);
+                match atualizacao::instalacao() {
+                    atualizacao::Instalacao::Baixando { feito, total } => {
+                        let f = if total > 0 { feito as f32 / total as f32 } else { 0.0 };
+                        ui.label(egui::RichText::new(format!("Baixando a atualização… {} de {} MB", feito / 1_048_576, total / 1_048_576)).font(normal(14.0)).color(TEXTO));
+                        ui.add_space(6.0);
+                        ui.add(egui::ProgressBar::new(f).desired_width(480.0));
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new("Quando terminar, o Saimo TV fecha, se atualiza e abre de novo.").font(normal(13.0)).color(super::APAGADO));
                     }
-                    ui.add_space(8.0);
-                    if botao(ui, None, "Depois", false).clicked() {
-                        escolha = Some(false);
+                    estado => {
+                        if let atualizacao::Instalacao::Falhou(erro) = &estado {
+                            ui.label(egui::RichText::new(erro).font(normal(13.5)).color(egui::Color32::from_rgb(0xff, 0x8a, 0x8a)));
+                            ui.add_space(6.0);
+                        }
+                        let falhou = matches!(estado, atualizacao::Instalacao::Falhou(_));
+                        ui.label(egui::RichText::new(if sozinho && !falhou {
+                            "O Saimo TV baixa a versão nova, fecha, se atualiza e abre de novo. Favoritos, listas e perfis continuam."
+                        } else {
+                            "O download abre no navegador. Depois é só fechar o Saimo TV e instalar por cima."
+                        }).font(normal(13.0)).color(super::APAGADO));
+                        ui.add_space(16.0);
+                        ui.horizontal(|ui| {
+                            if sozinho && !falhou {
+                                if botao(ui, Some(super::Icone::Baixar), "Atualizar agora", true).clicked() {
+                                    escolha = Some(2);
+                                }
+                            } else if botao(ui, Some(super::Icone::Baixar), "Baixar", true).clicked() {
+                                escolha = Some(1);
+                            }
+                            ui.add_space(8.0);
+                            if botao(ui, None, "Depois", false).clicked() {
+                                escolha = Some(0);
+                            }
+                        });
                     }
-                });
+                }
             });
         });
-    if let Some(baixar) = escolha {
-        if baixar {
-            atualizacao::abrir_no_navegador(&versao.link);
+    match escolha {
+        Some(2) => {
+            let ctx2 = ctx.clone();
+            atualizacao::instalar(versao, move || ctx2.request_repaint());
         }
-        atualizacao::adiar(&versao);
-        app.nova_versao = None;
+        Some(1) => {
+            atualizacao::abrir_no_navegador(&versao.link);
+            atualizacao::adiar(&versao);
+            app.nova_versao = None;
+        }
+        Some(_) => {
+            atualizacao::adiar(&versao);
+            app.nova_versao = None;
+        }
+        None => {}
     }
 }
 

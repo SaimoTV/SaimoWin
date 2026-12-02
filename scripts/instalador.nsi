@@ -52,13 +52,24 @@ VIAddVersionKey "LegalCopyright" "Saimo TV"
 ; cima. Antes era "taskkill /F" pelo nsExec, um padrão que antivírus olham com
 ; desconfiança (3.5.4); agora só confere se o arquivo está livre.
 !macro FecharApp
+  StrCpy $1 0
   tentar:
     IfFileExists "$INSTDIR\${EXE}" 0 livre
     ClearErrors
     FileOpen $0 "$INSTDIR\${EXE}" a
-    IfErrors 0 +3
+    IfErrors 0 aberto
+      ; Atualização automática (/S): o app acabou de mandar fechar; espera até 20 s.
+      IfSilent 0 perguntar
+        IntOp $1 $1 + 1
+        IntCmp $1 40 0 0 desistir
+        Sleep 500
+        Goto tentar
+      desistir:
+        Abort
+      perguntar:
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "O Saimo TV está aberto. Feche o app e toque em Repetir." IDRETRY tentar
       Abort
+    aberto:
     FileClose $0
   livre:
 !macroend
@@ -92,6 +103,20 @@ Section "Saimo TV" SecPrincipal
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${CHAVE_DESINST}" "EstimatedSize" "$0"
 SectionEnd
+
+; Atualização automática (o app roda o instalador com /S e fecha): no fim,
+; abre o Saimo TV de novo, já na versão nova.
+Function .onInstSuccess
+  IfSilent 0 +2
+    Exec '"$INSTDIR\${EXE}"'
+FunctionEnd
+
+; Não deu para instalar (o app não fechou a tempo): reabre a versão que já estava.
+Function .onInstFailed
+  IfSilent 0 +3
+    IfFileExists "$INSTDIR\${EXE}" 0 +2
+      Exec '"$INSTDIR\${EXE}"'
+FunctionEnd
 
 Section "Uninstall"
   !insertmacro FecharApp
