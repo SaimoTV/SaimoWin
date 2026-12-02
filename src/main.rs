@@ -1641,6 +1641,7 @@ impl App {
             self.abrir_seletor_addons_episodio(serie, episodio, lista);
             return;
         }
+        addons_tela::marcar_visto_por_addon(serie, false);
         let titulo = format!("{} · T{} E{}", serie, episodio.temporada, episodio.numero);
         let urls = self.fontes_preferidas(serie, &episodio.urls);
         // Some antes de tocar: senão a troca de título apagaria o episódio.
@@ -1696,6 +1697,7 @@ impl App {
     fn tocar_filme(&mut self, titulo: String, urls: Vec<String>) {
         diagnostico::etapa(&format!("filme: {titulo} ({} fontes)", urls.len()));
         self.fonte_preferida = None;
+        addons_tela::marcar_visto_por_addon(&titulo, false);
         self.tocar_vod(titulo.clone(), urls, 0, true);
         let tmdb = self.id_tmdb_de(&titulo, false);
         self.pedir_legendas(titulo.clone(), tmdb, false, 0, 0);
@@ -2387,6 +2389,7 @@ impl App {
         if !serie {
             self.fonte_preferida = None;
         }
+        addons_tela::marcar_visto_por_addon(if serie { &serie_nome } else { &titulo_exibicao }, true);
         self.tocando_vod = None;
         self.tocar_vod_com_cabecalhos(
             titulo_exibicao.clone(),

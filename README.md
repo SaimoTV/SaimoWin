@@ -466,6 +466,7 @@ do canal, e dois feeds XMLTV para o resto. Fica guardado por seis horas.
 
 Filmes e séries vêm do acervo publicado em `vod/`, fatiado por letra, com capa
 do TMDB (a mesma busca pontuada do TV Box), favoritos e "continuar de onde parou".
+Visto por último num add-on (`vistos_por_addon.json`, em `addons_tela.rs`): o Continue assistindo abre pelo add-on, mesmo que o título também exista no acervo; ver pelo acervo desmarca.
 
 A capa é procurada só para as linhas visíveis: a letra "A" tem 2.672 filmes.
 

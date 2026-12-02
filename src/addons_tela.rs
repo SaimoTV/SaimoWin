@@ -39,6 +39,33 @@ pub fn salvar_obras_salvas(mapa: &std::collections::HashMap<String, ObraAddon>) 
     }
 }
 
+const ARQUIVO_VISTOS_POR_ADDON: &str = "vistos_por_addon.json";
+
+fn vistos_por_addon() -> std::collections::HashSet<String> {
+    std::fs::read_to_string(crate::catalogo::pasta().join(ARQUIVO_VISTOS_POR_ADDON))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// O título foi visto pela última vez por um add-on (`true`) ou pela lista
+/// (`false`): o "Continue assistindo" volta pelo mesmo caminho, com os ids do
+/// add-on, mesmo que o título também exista no acervo.
+pub fn marcar_visto_por_addon(titulo: &str, por_addon: bool) {
+    let chave = crate::catalogo::chave_de_ordem(titulo);
+    let mut vistos = vistos_por_addon();
+    let mudou = if por_addon { vistos.insert(chave) } else { vistos.remove(&chave) };
+    if mudou {
+        if let Ok(texto) = serde_json::to_string(&vistos) {
+            let _ = std::fs::write(crate::catalogo::pasta().join(ARQUIVO_VISTOS_POR_ADDON), texto);
+        }
+    }
+}
+
+pub fn visto_por_addon(titulo: &str) -> bool {
+    vistos_por_addon().contains(&crate::catalogo::chave_de_ordem(titulo))
+}
+
 /// Fila de descoberta montada em segundo plano (TMDB + catálogos dos addons).
 #[derive(Clone, Debug)]
 pub struct FilaDescoberta {

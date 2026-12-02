@@ -378,7 +378,12 @@ fn continuar(app: &App, filtro: impl Fn(bool) -> bool) -> Option<Fila> {
         .into_iter()
         .filter_map(|(rotulo, marca)| {
             let nome = rotulo.split(" · ").next().unwrap_or(&rotulo).to_string();
-            if let Some(achado) = no_acervo.get(nome.as_str()) {
+            // Visto por último num add-on: volta pelo add-on, mesmo que o
+            // título também esteja no acervo.
+            let pelo_addon = crate::addons::tem_ativo()
+                && crate::addons_tela::visto_por_addon(&nome)
+                && app.obra_addon_conhecida(&nome).is_some();
+            if let Some(achado) = no_acervo.get(nome.as_str()).filter(|_| !pelo_addon) {
                 if !filtro(achado.serie) {
                     return None;
                 }
