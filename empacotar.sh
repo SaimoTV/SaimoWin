@@ -95,4 +95,6 @@ fi
 ( find dist/SaimoTV -type f | sort; echo dist/SaimoTV-Windows-Instalador.exe ) | tr '\n' '\0' | xargs -0 shasum -a 256 > dist/SHA256SUMS.txt
 
 [ -f dist/SaimoTV-Windows-Instalador.exe ] || { echo "o instalador não foi gerado"; exit 1; }
+# O que o release publica: o zip sem instalador (ver scripts/zip_portatil.py).
+python3 scripts/zip_portatil.py
 echo "pronto: dist/SaimoTV-Windows-Instalador.exe ($(du -h dist/SaimoTV-Windows-Instalador.exe | cut -f1))"
