@@ -412,14 +412,20 @@ pub fn dialogo(app: &mut App, ctx: &egui::Context) {
                     let masked = !d.mostrar_chaves;
                     let campo_prov = |ui: &mut egui::Ui, nome: &str, cfg: &mut debrid::ProvedorConfig| {
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut cfg.enabled, "");
+                            ui.checkbox(&mut cfg.enabled, "Usar");
                             ui.add_sized([120.0, 24.0], egui::Label::new(egui::RichText::new(nome).font(forte(13.5)).color(TEXTO)));
-                            ui.add_sized(
+                            let campo = ui.add_sized(
                                 [ui.available_width().max(200.0), 30.0],
                                 egui::TextEdit::singleline(&mut cfg.api_key)
                                     .password(masked)
                                     .hint_text(format!("Chave / Token da API {nome}")),
                             );
+                            // Colar a chave já liga o provedor: com a caixinha sem
+                            // nome e desmarcada, quem só colava e salvava ficava
+                            // sem Debrid (no celular basta colar).
+                            if campo.changed() {
+                                cfg.enabled = !cfg.api_key.trim().is_empty();
+                            }
                         });
                         ui.add_space(4.0);
                     };

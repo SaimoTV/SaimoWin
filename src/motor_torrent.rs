@@ -1,76 +1,37 @@
 //! Tocador de torrent embutido: toca fonte de addon que só tem `infoHash`, sem
 //! depender de Debrid (como o Stremio faz).
 //!
-//! O motor é o `saimo-torrent` (Rust, librqbit), que vai na mesma pasta do app.
-//! Ele abre um servidor só em 127.0.0.1 e o mpv toca
+//! O motor é a biblioteca `saimo-torrent` (Rust, librqbit), dentro do próprio
+//! executável. Ele abre um servidor só em 127.0.0.1 e o mpv toca
 //! `http://127.0.0.1:<porta>/tocar?m=<magnet>&f=<arquivo>` como um link comum:
 //! baixa primeiro o trecho que o player pede (inclusive ao avançar) e o resto
-//! depois. O motor sai junto com o app (quando a entrada dele fecha) e apaga o
-//! que baixou.
+//! depois. Ao fechar cada filme, `/parar` apaga o que baixou.
 
-use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 
-struct Motor {
-    processo: Child,
-    porta: u16,
-}
-
-fn motor() -> &'static Mutex<Option<Motor>> {
-    static M: OnceLock<Mutex<Option<Motor>>> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(None))
-}
-
-fn binario() -> Option<PathBuf> {
-    let nome = if cfg!(windows) { "saimo-torrent.exe" } else { "saimo-torrent" };
-    let p = std::env::current_exe().ok()?.parent()?.join(nome);
-    p.is_file().then_some(p)
+/// Porta do motor, depois de ligado (uma vez por execução do app).
+fn porta() -> &'static Mutex<Option<u16>> {
+    static P: OnceLock<Mutex<Option<u16>>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(None))
 }
 
 pub fn disponivel() -> bool {
-    binario().is_some()
+    true
 }
 
+/// Liga o motor numa thread do próprio app. Antes ele era o saimo-torrent.exe,
+/// aberto escondido ao lado do app: um segundo executável assim é o que os
+/// antivírus marcavam como trojan genérico (3.5.4).
 fn iniciar() -> Result<u16, String> {
-    let mut guarda = motor().lock().unwrap();
-    if let Some(m) = guarda.as_mut() {
-        if matches!(m.processo.try_wait(), Ok(None)) {
-            return Ok(m.porta);
-        }
+    let mut guarda = porta().lock().unwrap();
+    if let Some(p) = *guarda {
+        return Ok(p);
     }
-    let bin = binario().ok_or("Motor de torrent ausente.")?;
     let pasta = std::env::temp_dir().join("SaimoTV").join("torrent");
-    let mut cmd = Command::new(bin);
-    cmd.args(["--pasta", &pasta.to_string_lossy(), "--porta", "0", "--limite-mb", "8192"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: sem janela de console
-    }
-    let mut filho = cmd.spawn().map_err(|e| format!("Não foi possível iniciar o motor de torrent: {e}"))?;
-    let saida = filho.stdout.take().ok_or("motor sem saída")?;
-    let mut leitor = BufReader::new(saida);
-    let mut linha = String::new();
-    leitor.read_line(&mut linha).map_err(|e| e.to_string())?;
-    let porta: u16 = linha
-        .trim()
-        .strip_prefix("PRONTO ")
-        .and_then(|p| p.parse().ok())
-        .ok_or("O motor de torrent não iniciou.")?;
-    // O resto da saída é descartado numa thread (senão o cano enche e trava).
-    std::thread::spawn(move || {
-        let mut l = String::new();
-        while leitor.read_line(&mut l).map(|n| n > 0).unwrap_or(false) {
-            l.clear();
-        }
-    });
-    *guarda = Some(Motor { processo: filho, porta });
-    Ok(porta)
+    let p = saimo_torrent::iniciar_em_segundo_plano(pasta, 8192)
+        .map_err(|e| format!("Não foi possível iniciar o motor de torrent: {e:#}"))?;
+    *guarda = Some(p);
+    Ok(p)
 }
 
 fn escapar(texto: &str) -> String {
@@ -99,7 +60,7 @@ pub fn eh_endereco_do_motor(url: &str) -> bool {
 
 /// O filme fechou: apaga o que baixou. O motor continua no ar.
 pub fn limpar() {
-    let porta = motor().lock().unwrap().as_ref().map(|m| m.porta);
+    let porta = *porta().lock().unwrap();
     if let Some(p) = porta {
         std::thread::spawn(move || {
             let _ = ureq_parar(p);

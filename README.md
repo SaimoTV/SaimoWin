@@ -540,3 +540,8 @@ a faixa de categorias, rola para o lado.
 de `brew install makensis`). Instala só para o usuário em `%LOCALAPPDATA%\Programs\Saimo TV`, com
 atalhos e desinstalador. Fim do ZIP: aberto de dentro do compactador, o app ficava sem a DLL do mpv
 (o "Assistir" voltava sem abrir nada) e sem o OpenGL por software (erro "glutin ... ES context").
+
+## Antivírus, motor de torrent e Debrid (3.5.5)
+
+- **Alerta de trojan:** o instalador da 3.5.4 aparecia como `Trojan.GenericKDS.61596438` em 9 de 64 antivírus (BitDefender e os que usam o motor dele). A detecção vinha do `saimo-torrent.exe`, o motor de torrent aberto escondido ao lado do app; o `Saimo TV.exe` estava limpo (só o SecureAge, que marca quase tudo). Desde a 3.5.5 o motor é a biblioteca `saimo-torrent` dentro do próprio executável (`motor_torrent.rs` chama `iniciar_em_segundo_plano`), e o instalador não usa mais `taskkill /F`: confere se o `Saimo TV.exe` está livre e pede para fechar o app. A atualização apaga o `saimo-torrent.exe` antigo. A garantia de não haver falso positivo só vem com assinatura de código (ver ASSINATURA-E-VERIFICACAO.md) e envio de falso positivo ao fornecedor.
+- **Debrid:** a caixinha de cada provedor não tinha nome e começava desmarcada; quem só colava a chave e salvava ficava sem Debrid (no celular basta colar). Agora digitar a chave liga o provedor, a caixinha se chama "Usar", e uma chave salva sem nenhum provedor ligado passa a valer. As esperas do TorBox, Real-Debrid e AllDebrid ficaram iguais às do Android (6 × 1,2 s), e se o Debrid não tiver o torrent pronto o filme toca pelo motor embutido.

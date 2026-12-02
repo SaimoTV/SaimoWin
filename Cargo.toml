@@ -14,6 +14,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 serde = { version = "1.0.229", features = ["derive"] }
 chrono = "0.4.45"
 chacha20poly1305 = "0.10"
+# Motor de torrent dentro do próprio executável (sem saimo-torrent.exe à parte).
+saimo-torrent = { path = "../SaimoTorrent" }
 
 # Os controles de mídia do Windows (o quadro de "tocando agora" do sistema).
 [target.'cfg(windows)'.dependencies]

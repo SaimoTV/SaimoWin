@@ -50,15 +50,10 @@ if [ -f "mpv/mesa/opengl32.dll" ]; then
 else
   echo "AVISO: sem mpv/mesa/opengl32.dll — o pacote sai sem o OpenGL por software"
 fi
-# Motor de torrent (SaimoTorrent, Rust): toca fonte de addon sem Debrid.
-MOTOR="${SAIMO_TORRENT_DIR:-../SaimoTorrent}/target/x86_64-pc-windows-gnu/release/saimo-torrent.exe"
-if [ ! -f "$MOTOR" ]; then
-  ( cd "${SAIMO_TORRENT_DIR:-../SaimoTorrent}" && cargo build --release --target x86_64-pc-windows-gnu -q )
-fi
-cp "$MOTOR" dist/SaimoTV/saimo-torrent.exe
+# O motor de torrent (SaimoTorrent) vai dentro do "Saimo TV.exe" desde a 3.5.5:
+# o saimo-torrent.exe à parte era o que os antivírus marcavam.
 if [ -n "${SAIMO_ASSINAR:-}" ]; then
   "$SAIMO_ASSINAR" "dist/SaimoTV/Saimo TV.exe"
-  "$SAIMO_ASSINAR" "dist/SaimoTV/saimo-torrent.exe"
 fi
 cat > dist/SaimoTV/LEIAME.txt <<TXT
 Saimo TV para Windows $VERSAO

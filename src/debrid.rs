@@ -78,10 +78,20 @@ fn cache() -> &'static RwLock<ConfigDebrid> {
 }
 
 pub fn carregar_em(caminho: &Path) -> ConfigDebrid {
-    crate::protegido::ler(caminho)
+    let mut cfg = crate::protegido::ler(caminho)
         .ok()
         .and_then(|t| serde_json::from_str::<ConfigDebrid>(&t).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Chave salva com a caixinha desmarcada (até a 3.5.4 ela não tinha nome e
+    // começava desligada): quem colou uma chave quer usar o Debrid.
+    if !cfg.tem_ativo() {
+        for p in [&mut cfg.torbox, &mut cfg.real_debrid, &mut cfg.all_debrid, &mut cfg.premiumize] {
+            if !p.api_key.trim().is_empty() {
+                p.enabled = true;
+            }
+        }
+    }
+    cfg
 }
 
 pub fn salvar_em(caminho: &Path, cfg: &ConfigDebrid) -> Result<(), String> {
@@ -318,6 +328,13 @@ pub fn resolver_stream(stream: &AddonStream) -> Result<StreamResolvido, String> 
             Err(e) => erros.push(format!("Premiumize: {e}")),
         }
     }
+    // O Debrid não tinha o torrent pronto (fora do cache) ou recusou: toca pelo
+    // motor embutido em vez de deixar a pessoa sem o filme.
+    if crate::motor_torrent::disponivel() {
+        if let Ok(url) = crate::motor_torrent::endereco(&magnet, stream.file_idx) {
+            return Ok(StreamResolvido { url, cabecalhos: Vec::new(), provedor: Some("Torrent".into()) });
+        }
+    }
     Err(format!(
         "Não foi possível resolver este stream no Debrid:\n{}",
         erros.join("\n")
@@ -452,7 +469,9 @@ fn resolver_torbox(key: &str, magnet: &str, file_idx: Option<usize>) -> Result<S
         .ok_or("TorBox não retornou torrent_id.")?;
 
     let mut file_id = None;
-    for _ in 0..4 {
+    // Mesmas esperas do TV Box e do celular (6 × 1,2 s): com 4 × 0,9 s o Windows
+    // desistia de torrent que ainda estava entrando no cache e o celular tocava.
+    for _ in 0..6 {
         let url_info = format!("https://api.torbox.app/v1/api/torrents/mylist?id={tid}&bypass_cache=true");
         let (_, info) = http_json("GET", &url_info, Some(key), None)?;
         if let Ok((ready, fid)) = parse_torbox_torrent(&info, file_idx) {
@@ -461,7 +480,7 @@ fn resolver_torbox(key: &str, magnet: &str, file_idx: Option<usize>) -> Result<S
                 break;
             }
         }
-        std::thread::sleep(Duration::from_millis(900));
+        std::thread::sleep(Duration::from_millis(1200));
     }
     let fid = file_id.ok_or("Torrent ainda não está pronto em cache no TorBox.")?;
     let dl_url = format!(
@@ -533,13 +552,13 @@ fn resolver_real_debrid(key: &str, magnet: &str, file_idx: Option<usize>) -> Res
 
     let info_url = format!("https://api.real-debrid.com/rest/1.0/torrents/info/{tid}");
     let mut info = Value::Null;
-    for _ in 0..4 {
+    for _ in 0..6 {
         let (_, json) = http_json("GET", &info_url, Some(key), None)?;
         info = json;
         if info.get("files").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
             break;
         }
-        std::thread::sleep(Duration::from_millis(700));
+        std::thread::sleep(Duration::from_millis(1200));
     }
 
     let sel = match parse_rd_selecao(&info, file_idx) {
@@ -558,7 +577,7 @@ fn resolver_real_debrid(key: &str, magnet: &str, file_idx: Option<usize>) -> Res
     }
 
     let mut link_escolhido = None;
-    for _ in 0..4 {
+    for _ in 0..6 {
         let (_, json) = http_json("GET", &info_url, Some(key), None)?;
         let status_rd = json.get("status").and_then(Value::as_str).unwrap_or("");
         if status_rd == "downloaded" {
@@ -569,7 +588,7 @@ fn resolver_real_debrid(key: &str, magnet: &str, file_idx: Option<usize>) -> Res
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(800));
+        std::thread::sleep(Duration::from_millis(1200));
     }
     let rd_link = match link_escolhido {
         Some(l) => l,
@@ -656,7 +675,7 @@ fn resolver_all_debrid(key: &str, magnet: &str, file_idx: Option<usize>) -> Resu
         .ok_or("AllDebrid não retornou id do magnet.")?;
 
     let mut link_bruto = None;
-    for _ in 0..4 {
+    for _ in 0..6 {
         let id_str = id.to_string();
         let (_, st) = http_json(
             "POST",
@@ -669,7 +688,7 @@ fn resolver_all_debrid(key: &str, magnet: &str, file_idx: Option<usize>) -> Resu
                 link_bruto = Some(l);
                 break;
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(800)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(1200)),
             Err(e) => return Err(e),
         }
     }

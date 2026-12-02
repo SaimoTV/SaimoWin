@@ -48,11 +48,19 @@ VIAddVersionKey "LegalCopyright" "Saimo TV"
 
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
-; O app aberto segura o .exe e as DLLs: fecha antes de copiar por cima.
+; O app aberto segura o .exe e as DLLs: pede para fechar antes de copiar por
+; cima. Antes era "taskkill /F" pelo nsExec, um padrão que antivírus olham com
+; desconfiança (3.5.4); agora só confere se o arquivo está livre.
 !macro FecharApp
-  nsExec::Exec 'taskkill /F /IM "Saimo TV.exe"'
-  nsExec::Exec 'taskkill /F /IM "saimo-torrent.exe"'
-  Sleep 500
+  tentar:
+    IfFileExists "$INSTDIR\${EXE}" 0 livre
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${EXE}" a
+    IfErrors 0 +3
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "O Saimo TV está aberto. Feche o app e toque em Repetir." IDRETRY tentar
+      Abort
+    FileClose $0
+  livre:
 !macroend
 
 Section "Saimo TV" SecPrincipal
@@ -61,6 +69,8 @@ Section "Saimo TV" SecPrincipal
   SetOutPath "$INSTDIR"
   ; Versão anterior: a pasta é trocada inteira (a do Mesa e as DLLs também).
   RMDir /r "$INSTDIR\mesa"
+  ; Até a 3.5.4 o motor de torrent era um .exe à parte; agora vai dentro do app.
+  Delete "$INSTDIR\saimo-torrent.exe"
   File /r "${ORIGEM}\*.*"
 
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
