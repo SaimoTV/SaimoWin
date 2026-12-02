@@ -1,6 +1,6 @@
 [package]
 name = "saimo-tv"
-version = "3.5.4"
+version = "3.5.5"
 edition = "2021"
 description = "Saimo TV para Windows"
 
@@ -27,3 +27,9 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# O SHA-1 do motor de torrent em Rust puro (cópia em ../SaimoTorrent/vendor):
+# o [patch] do SaimoTorrent só vale quando ele é compilado sozinho, e sem isto
+# o Linux puxava o OpenSSL (crypto-hash), que a compilação cruzada não tem.
+[patch.crates-io]
+librqbit-sha1-wrapper = { path = "../SaimoTorrent/vendor/librqbit-sha1-wrapper" }
