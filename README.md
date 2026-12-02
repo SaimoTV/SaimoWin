@@ -542,6 +542,17 @@ de `brew install makensis`). Instala só para o usuário em `%LOCALAPPDATA%\Prog
 atalhos e desinstalador. Fim do ZIP: aberto de dentro do compactador, o app ficava sem a DLL do mpv
 (o "Assistir" voltava sem abrir nada) e sem o OpenGL por software (erro "glutin ... ES context").
 
+## Zip de volta (3.5.6)
+
+Usuários seguiam vendo o instalador como vírus no Windows, então o release publica
+`SaimoTV-Windows.zip` (gerado no fim do `empacotar.sh` por `scripts/zip_portatil.py`): pasta
+"Saimo TV" com o .exe e as DLLs e um LEIAME com o passo a passo (extrair tudo antes de abrir: de
+dentro do zip falta a DLL do mpv). O instalador continua sendo gerado em `dist/`, mas não sobe.
+Com link .zip no `versao.json`, o app não se instala sozinho: avisa e abre o download. Na análise
+do VirusTotal em 02/12/2026, o instalador da 3.5.6 deu 0 detecções e o `Saimo TV.exe` deu 1 de 68
+(SecureAge). O aviso azul "O Windows protegeu o computador" (SmartScreen) é falta de reputação e de
+assinatura, não detecção de vírus.
+
 ## Antivírus, motor de torrent e Debrid (3.5.5)
 
 - **Alerta de trojan:** o instalador da 3.5.4 aparecia como `Trojan.GenericKDS.61596438` em 9 de 64 antivírus (BitDefender e os que usam o motor dele). A detecção vinha do `saimo-torrent.exe`, o motor de torrent aberto escondido ao lado do app; o `Saimo TV.exe` estava limpo (só o SecureAge, que marca quase tudo). Desde a 3.5.5 o motor é a biblioteca `saimo-torrent` dentro do próprio executável (`motor_torrent.rs` chama `iniciar_em_segundo_plano`), e o instalador não usa mais `taskkill /F`: confere se o `Saimo TV.exe` está livre e pede para fechar o app. A atualização apaga o `saimo-torrent.exe` antigo. A garantia de não haver falso positivo só vem com assinatura de código (ver ASSINATURA-E-VERIFICACAO.md) e envio de falso positivo ao fornecedor.
