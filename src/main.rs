@@ -971,10 +971,17 @@ impl App {
                 .ok()
                 .map(|s| s.trim() != "0")
                 .unwrap_or(true),
-            zero_delay: std::fs::read_to_string(catalogo::pasta().join("zero_delay.txt"))
-                .ok()
-                .and_then(|s| s.trim().parse::<u8>().ok())
-                .unwrap_or(0),
+            // 3.5.7: Zero Delay vem desligado; quem estava com ele ligado volta ao desligado uma vez.
+            zero_delay: if catalogo::pasta().join("zero_delay_off_v1.txt").exists() {
+                std::fs::read_to_string(catalogo::pasta().join("zero_delay.txt"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u8>().ok())
+                    .unwrap_or(0)
+            } else {
+                let _ = std::fs::write(catalogo::pasta().join("zero_delay_off_v1.txt"), "1");
+                let _ = std::fs::write(catalogo::pasta().join("zero_delay.txt"), "0");
+                0
+            },
             gpu_nome: detectar_gpu(cc),
             ultimo_mouse: None,
             retomou_canal: false,
