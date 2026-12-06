@@ -3798,7 +3798,7 @@ dependencies = [
 
 [[package]]
 name = "saimo-tv"
-version = "3.5.8"
+version = "3.5.9"
 dependencies = [
  "chacha20poly1305",
  "chrono",
