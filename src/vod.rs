@@ -56,6 +56,48 @@ pub struct Episodio {
 
 static BASES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Endereço -> qualidade anunciada na lista de origem ("4k", "fhd"…), de `marcas.txt`.
+/// Igual ao Mac: a fonte 4K vai primeiro e ganha o selo na troca de fontes.
+static QUALIDADES: Mutex<Option<std::collections::HashMap<String, String>>> = Mutex::new(None);
+
+/// A qualidade anunciada de uma fonte (ex.: "4k"), ou nada.
+pub fn qualidade(url: &str) -> Option<String> {
+    QUALIDADES.lock().unwrap().as_ref().and_then(|m| m.get(url).cloned())
+}
+
+/// Ordem de preferência, a mesma do Mac: 4K, FHD/HDR, sem marca (costuma ser 1080p), HD, SD.
+fn posicao_da_qualidade(q: Option<&str>) -> u8 {
+    match q {
+        Some("4k") | Some("uhd") => 0,
+        Some("fhd") | Some("hdr") => 1,
+        Some("hd") => 3,
+        Some("sd") => 4,
+        _ => 2,
+    }
+}
+
+fn ordenar_por_qualidade(urls: &mut [String]) {
+    let mapa = QUALIDADES.lock().unwrap();
+    let Some(mapa) = mapa.as_ref() else { return };
+    urls.sort_by_key(|u| posicao_da_qualidade(mapa.get(u).map(|s| s.as_str())));
+}
+
+/// Lê as marcas de qualidade uma vez, depois das bases (os endereços vêm como "base:id").
+fn ler_marcas() {
+    if QUALIDADES.lock().unwrap().is_some() {
+        return;
+    }
+    let Some(texto) = arquivo_publico("marcas.txt") else { return };
+    let mut mapa = std::collections::HashMap::new();
+    for linha in texto.lines() {
+        let Some((chave, q)) = linha.split_once('\t') else { continue };
+        if let Some(endereco) = montar(chave.trim()) {
+            mapa.insert(endereco, q.trim().to_lowercase());
+        }
+    }
+    *QUALIDADES.lock().unwrap() = Some(mapa);
+}
+
 /// Esquece as bases em memória (o endereço de filmes mudou ou foi apagado).
 pub fn esquecer() {
     BASES.lock().unwrap().clear();
@@ -139,6 +181,7 @@ fn indice_publicado() -> Vec<Gaveta> {
         let _ = crate::protegido::gravar(&marca, &atual);
         let _ = crate::protegido::gravar(pasta().join("indice.txt"), &texto);
         *BASES.lock().unwrap() = bases;
+        ler_marcas();
     }
     gavetas
 }
@@ -266,9 +309,10 @@ fn ler_filmes_do_texto(texto: &str, prefixo: &str) -> Vec<Filme> {
                 .iter()
                 .filter_map(|parte| {
                     let (versao, lista) = parte.split_once('=')?;
-                    let urls = crate::fontes_desativadas::peneirar(
+                    let mut urls = crate::fontes_desativadas::peneirar(
                         lista.split(',').filter_map(montar).collect(),
                     );
+                    ordenar_por_qualidade(&mut urls);
                     if urls.is_empty() {
                         None
                     } else {

@@ -522,6 +522,10 @@ Remoções (3.3.3): o que sai do Continue assistindo (a série sai inteira), dos
 - **Setas no player**: no filme, esquerda/direita mexem no tempo só na barra (nada em foco); seta para baixo leva aos botões, onde esquerda/direita andam entre eles; seta para cima volta. No ao vivo com a lista fechada: cima/baixo trocam de canal, esquerda abre a lista, direita o guia (o padrão da TV Box).
 - **On Demand**: as fileiras abrem do disco na hora e são conferidas a cada entrada (no máximo 1x por minuto); só trocam se o arquivo mudou (`destaques::novidades`).
 
+## Fontes 4K e ordem igual ao Mac
+
+`vod.rs` lê `marcas.txt` depois das bases: a fonte 4K vai primeiro em cada versão e a barra mostra "fonte 1/3 · 4K" (o Saimo Connect também recebe "Fonte 1 · 4K").
+
 ## Licença
 
 Código aberto sob a licença MIT (arquivo `LICENSE`). Bibliotecas de terceiros seguem as licenças delas.

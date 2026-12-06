@@ -801,7 +801,10 @@ fn info_da_fonte(app: &App) -> Option<String> {
         (t.fonte, canal.fontes.len(), t.confirmado, fonte.and_then(|f| f.nome.clone()))
     } else {
         let f = app.tocando_vod.as_ref()?;
-        (f.fonte, f.urls.len(), f.confirmado, None)
+        // Fonte que a lista anuncia em 4K: "fonte 1/3 · 4K", como no Mac.
+        let marca = f.urls.get(f.fonte).and_then(|u| crate::vod::qualidade(u))
+            .map(|q| format!("fonte {}/{} · {}", f.fonte + 1, f.urls.len(), q.to_uppercase()));
+        (f.fonte, f.urls.len(), f.confirmado, marca)
     };
     let mut partes = Vec::new();
     if let Some(altura) = app.mpv.as_ref().and_then(|m| m.ler("video-params/h")) {

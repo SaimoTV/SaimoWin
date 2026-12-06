@@ -205,7 +205,13 @@ impl App {
             // Saimo Connect 2: as fontes do filme numa lista.
             estado["versaoConnect"] = json!(2);
             estado["recursos"] = json!(["fontes", "brilho"]);
-            estado["fontes"] = json!((0..t.urls.len()).map(|i| json!({"rotulo": format!("Fonte {}", i + 1), "detalhe": ""})).collect::<Vec<_>>());
+            estado["fontes"] = json!((0..t.urls.len()).map(|i| {
+                let rotulo = match crate::vod::qualidade(&t.urls[i]) {
+                    Some(q) => format!("Fonte {} · {}", i + 1, q.to_uppercase()),
+                    None => format!("Fonte {}", i + 1),
+                };
+                json!({"rotulo": rotulo, "detalhe": ""})
+            }).collect::<Vec<_>>());
             estado["fonteAtual"] = json!(t.fonte);
             return estado;
         }
