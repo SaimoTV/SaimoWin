@@ -205,59 +205,16 @@ pub fn instalacao() -> Instalacao {
     INSTALACAO.lock().unwrap().clone()
 }
 
-/// O app consegue se atualizar sozinho aqui (Windows, com o instalador no versao.json).
-pub fn instala_sozinho(versao: &Versao) -> bool {
-    cfg!(windows) && versao.link.to_ascii_lowercase().ends_with(".exe")
+/// O app não se atualiza sozinho em nenhum sistema: baixar um executável para a pasta
+/// temporária e rodar em silêncio é o que antivírus de comportamento chamam de cavalo de
+/// Troia. A versão nova abre no navegador e a pessoa instala por cima.
+pub fn instala_sozinho(_versao: &Versao) -> bool {
+    false
 }
 
-/// Baixa o instalador numa thread, confere o SHA-256 e, se bater, roda em modo
-/// silencioso e fecha o app. [repintar] é chamado a cada pedaço baixado.
-pub fn instalar(versao: Versao, repintar: impl Fn() + Send + 'static) {
-    *INSTALACAO.lock().unwrap() = Instalacao::Baixando { feito: 0, total: versao.bytes };
-    std::thread::spawn(move || {
-        let r = baixar_e_rodar(&versao, &repintar);
-        if let Err(e) = r {
-            *INSTALACAO.lock().unwrap() = Instalacao::Falhou(e);
-            repintar();
-        }
-    });
-}
-
-fn baixar_e_rodar(versao: &Versao, repintar: &dyn Fn()) -> Result<(), String> {
-    use std::io::Read;
-    if !link_oficial(&versao.link) {
-        return Err("Endereço de download fora do GitHub do Saimo.".into());
-    }
-    let agente: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(std::time::Duration::from_secs(20)))
-        .user_agent(crate::AGENTE)
-        .build()
-        .into();
-    let resp = agente.get(&versao.link).call().map_err(|e| format!("Não foi possível baixar: {e}"))?;
-    let total = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(versao.bytes);
-    let mut leitor = resp.into_body().into_reader();
-    let mut dados = Vec::with_capacity(total as usize);
-    let mut buf = vec![0u8; 256 * 1024];
-    loop {
-        let n = leitor.read(&mut buf).map_err(|e| format!("A conexão caiu no meio do download: {e}"))?;
-        if n == 0 { break; }
-        dados.extend_from_slice(&buf[..n]);
-        *INSTALACAO.lock().unwrap() = Instalacao::Baixando { feito: dados.len() as u64, total };
-        repintar();
-    }
-    if let Some(esperado) = &versao.sha256 {
-        if !confere_sha256(&dados, esperado) {
-            return Err("O arquivo baixado não confere com o publicado (SHA-256). Nada foi instalado.".into());
-        }
-    }
-    let destino = std::env::temp_dir().join("SaimoTV-Atualizacao.exe");
-    std::fs::write(&destino, &dados).map_err(|e| format!("Não foi possível salvar o instalador: {e}"))?;
-    // /S: silencioso. O instalador espera o app fechar, instala e o abre de novo.
-    std::process::Command::new(&destino)
-        .arg("/S")
-        .spawn()
-        .map_err(|e| format!("Não foi possível abrir o instalador: {e}"))?;
-    std::process::exit(0);
+/// Mantido para a tela: abre o download no navegador.
+pub fn instalar(versao: Versao, _repintar: impl Fn() + Send + 'static) {
+    abrir_no_navegador(&versao.link);
 }
 
 pub fn abrir_no_navegador(link: &str) {

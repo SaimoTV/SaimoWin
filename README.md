@@ -526,6 +526,13 @@ Remoções (3.3.3): o que sai do Continue assistindo (a série sai inteira), dos
 
 `vod.rs` lê `marcas.txt` depois das bases: a fonte 4K vai primeiro em cada versão e a barra mostra "fonte 1/3 · 4K" (o Saimo Connect também recebe "Fonte 1 · 4K").
 
+## Antivírus (Kaspersky "PDM:Trojan.Win32.Generic")
+
+O Inspetor do Sistema do Kaspersky acusava o Saimo TV por comportamento, não por assinatura. O que se parecia com malware e saiu:
+- Arquivos protegidos em `%APPDATA%\SaimoTV` agora são texto (`SAIMO2:` + base64 do ChaCha20-Poly1305), não bytes aleatórios; o formato antigo ainda abre. Conteúdo igual ao do disco não é regravado. Regravar dezenas de arquivos com bytes aleatórios é o padrão de sequestro de arquivos (ransomware).
+- O atualizador não baixa mais um `.exe` para a pasta temporária nem roda em silêncio (`/S`): a versão nova abre no navegador.
+- O definitivo é assinar o `Saimo TV.exe` com certificado de código (`scripts/assinar-windows.ps1`) e enviar o arquivo como falso positivo ao Kaspersky.
+
 ## Licença
 
 Código aberto sob a licença MIT (arquivo `LICENSE`). Bibliotecas de terceiros seguem as licenças delas.
