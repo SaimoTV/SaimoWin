@@ -206,8 +206,8 @@ impl App {
             estado["versaoConnect"] = json!(2);
             estado["recursos"] = json!(["fontes", "brilho"]);
             estado["fontes"] = json!((0..t.urls.len()).map(|i| {
-                let rotulo = match crate::vod::qualidade(&t.urls[i]) {
-                    Some(q) => format!("Fonte {} · {}", i + 1, q.to_uppercase()),
+                let rotulo = match crate::vod::selo(&t.urls[i]) {
+                    Some(q) => format!("Fonte {} · {}", i + 1, q),
                     None => format!("Fonte {}", i + 1),
                 };
                 json!({"rotulo": rotulo, "detalhe": ""})

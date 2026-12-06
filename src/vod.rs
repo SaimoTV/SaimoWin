@@ -65,6 +65,19 @@ pub fn qualidade(url: &str) -> Option<String> {
     QUALIDADES.lock().unwrap().as_ref().and_then(|m| m.get(url).cloned())
 }
 
+/// Selo legível da qualidade: "4K", "Full HD", "HD", "SD" (igual em todos os apps).
+pub fn selo(url: &str) -> Option<String> {
+    let q = qualidade(url)?;
+    Some(match q.as_str() {
+        "4k" | "uhd" => "4K",
+        "fhd" => "Full HD",
+        "hd" => "HD",
+        "sd" => "SD",
+        "hdr" => "HDR",
+        _ => return None,
+    }.to_string())
+}
+
 /// Ordem de preferência, a mesma do Mac: 4K, FHD/HDR, sem marca (costuma ser 1080p), HD, SD.
 fn posicao_da_qualidade(q: Option<&str>) -> u8 {
     match q {
