@@ -462,9 +462,8 @@ mod testes {
 }
 
 // ---------- Perfil Kids: o filtro mora aqui, na leitura (contrato em SaimoPlayer/docs/perfis.md) ----------
-// Só títulos com classificação conhecida de Livre a 12 anos (detalhes.txt); sem classificação, escondido.
+// Só títulos com classificação conhecida de Livre até a faixa do perfil (`idade_max`, padrão 12; detalhes.txt); sem classificação, escondido.
 
-const IDADE_MAXIMA_KIDS: i8 = 12;
 static CLASSIFICACOES: std::sync::OnceLock<crate::info_titulos::InfoDosTitulos> = std::sync::OnceLock::new();
 
 /// Liberado para o perfil ativo? Fora do Kids, sempre.
@@ -473,7 +472,8 @@ pub fn liberado_no_kids(titulo: &str, serie: Option<bool>) -> bool {
         return true;
     }
     let info = CLASSIFICACOES.get_or_init(crate::info_titulos::baixar);
-    let ok = |s: bool| info.de(titulo, s).is_some_and(|i| (0..=IDADE_MAXIMA_KIDS).contains(&i.idade));
+    let max = crate::perfis::ativo().faixa();
+    let ok = |s: bool| info.de(titulo, s).is_some_and(|i| (0..=max).contains(&(i.idade as i32)));
     match serie {
         Some(s) => ok(s),
         None => ok(true) || ok(false),

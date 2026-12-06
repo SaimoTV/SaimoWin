@@ -16,6 +16,8 @@ use std::sync::Mutex;
 pub const PRINCIPAL: &str = "principal";
 pub const MAXIMO: usize = 10;
 pub const MAX_NOME: usize = 20;
+/// Faixas etárias do Kids (0 = Livre).
+pub const FAIXAS: [i32; 5] = [0, 10, 12, 14, 16];
 
 /// Ids de SaimoPlayer/docs/avatares/ids.txt, na ordem da grade.
 pub const AVATARES: [&str; 21] = [
@@ -36,12 +38,21 @@ pub struct Perfil {
     pub avatar: String,
     /// Quando nome, avatar ou Kids mudaram por último (ms).
     pub em: f64,
-    /// Perfil infantil: só títulos até 12 anos, nada adulto; sair pede o código.
+    /// Perfil infantil: só títulos até a faixa etária, nada adulto; sair pede o código.
     #[serde(default, skip_serializing_if = "is_false")]
     pub kids: bool,
-    /// SHA-256 de `saimo-kids:<id>:<código>`.
+    /// PIN de 4 dígitos (qualquer perfil; obrigatório no Kids): SHA-256 de `saimo-kids:<id>:<PIN>`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub codigo: String,
+    /// Faixa etária do Kids: 0 (Livre), 10, 12, 14 ou 16. Ausente ou inválido: 12.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idade_max: Option<i32>,
+}
+
+impl Perfil {
+    pub fn faixa(&self) -> i32 {
+        self.idade_max.filter(|i| FAIXAS.contains(i)).unwrap_or(12)
+    }
 }
 
 fn is_false(b: &bool) -> bool {
@@ -86,7 +97,7 @@ fn normalizar(lista: Vec<Perfil>) -> Vec<Perfil> {
     let mut limpa: Vec<Perfil> = lista.into_iter().filter(|p| !p.id.is_empty() && vistos.insert(p.id.clone())).collect();
     for p in limpa.iter_mut().filter(|p| p.id == PRINCIPAL) {
         p.kids = false;
-        p.codigo.clear();
+        p.idade_max = None;
     }
     let principal = limpa.iter().find(|p| p.id == PRINCIPAL).cloned().unwrap_or(Perfil {
         id: PRINCIPAL.into(),
@@ -95,6 +106,7 @@ fn normalizar(lista: Vec<Perfil>) -> Vec<Perfil> {
         em: 0.0,
         kids: false,
         codigo: String::new(),
+        idade_max: None,
     });
     let mut out = vec![principal];
     out.extend(limpa.into_iter().filter(|p| p.id != PRINCIPAL));
@@ -249,13 +261,27 @@ mod testes_sha {
         assert_eq!(super::sha("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(super::sha(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     }
+
+    #[test]
+    fn faixa_e_pin() {
+        let mut p = super::Perfil { id: "x".into(), nome: "n".into(), avatar: "gato".into(), em: 0.0, kids: true, codigo: super::hash_codigo("x", "1234"), idade_max: None };
+        assert_eq!(p.faixa(), 12);
+        p.idade_max = Some(7);
+        assert_eq!(p.faixa(), 12);
+        p.idade_max = Some(0);
+        assert_eq!(p.faixa(), 0);
+        assert!(super::pede_codigo(&p) && super::conferir_codigo(&p, "1234") && !super::conferir_codigo(&p, "1235"));
+        p.kids = false;
+        assert!(super::pede_codigo(&p));
+    }
 }
 
 pub fn hash_codigo(id: &str, codigo: &str) -> String {
     sha(&format!("saimo-kids:{id}:{codigo}"))
 }
+/// Perfil com PIN (Kids ou não).
 pub fn pede_codigo(p: &Perfil) -> bool {
-    p.kids && !p.codigo.is_empty()
+    !p.codigo.is_empty()
 }
 pub fn conferir_codigo(p: &Perfil, codigo: &str) -> bool {
     !pede_codigo(p) || hash_codigo(&p.id, codigo) == p.codigo
@@ -287,26 +313,33 @@ fn novo_id() -> String {
     s
 }
 
-/// `kids_codigo`: 4 dígitos ligam o Kids com esse código.
-pub fn criar(nome: &str, avatar: &str, kids_codigo: Option<&str>) -> Option<Perfil> {
+fn faixa_valida(i: i32) -> Option<i32> {
+    Some(if FAIXAS.contains(&i) { i } else { 12 })
+}
+
+/// `codigo`: 4 dígitos ligam o PIN do perfil (no Kids é obrigatório).
+pub fn criar(nome: &str, avatar: &str, kids: bool, idade_max: i32, codigo: Option<&str>) -> Option<Perfil> {
     let mut e = ler();
     let limpo = limpar(nome);
     if limpo.is_empty() || e.lista.len() >= MAXIMO {
         return None;
     }
     let id = novo_id();
-    let mut p = Perfil { id: id.clone(), nome: limpo, avatar: avatar.into(), em: agora_ms(), kids: false, codigo: String::new() };
-    if let Some(c) = kids_codigo.filter(|c| quatro_digitos(c)) {
-        p.kids = true;
+    let mut p = Perfil { id: id.clone(), nome: limpo, avatar: avatar.into(), em: agora_ms(), kids: false, codigo: String::new(), idade_max: None };
+    if let Some(c) = codigo.filter(|c| quatro_digitos(c)) {
         p.codigo = hash_codigo(&id, c);
+    }
+    if kids && !p.codigo.is_empty() {
+        p.kids = true;
+        p.idade_max = faixa_valida(idade_max);
     }
     e.lista.push(p.clone());
     gravar(e);
     Some(p)
 }
 
-/// `kids_codigo`: None mantém; Some("") desliga o Kids; Some(4 dígitos) liga ou troca o código.
-pub fn editar(id: &str, nome: &str, avatar: &str, kids_codigo: Option<&str>) {
+/// `codigo`: None mantém o PIN; Some("") tira; Some(4 dígitos) liga ou troca. Kids sem PIN não existe.
+pub fn editar(id: &str, nome: &str, avatar: &str, kids: bool, idade_max: i32, codigo: Option<&str>) {
     let limpo = limpar(nome);
     if limpo.is_empty() {
         return;
@@ -316,16 +349,17 @@ pub fn editar(id: &str, nome: &str, avatar: &str, kids_codigo: Option<&str>) {
         p.nome = limpo;
         p.avatar = avatar.into();
         p.em = agora_ms();
-        match kids_codigo {
-            Some("") => {
-                p.kids = false;
-                p.codigo.clear();
-            }
-            Some(c) if id != PRINCIPAL && quatro_digitos(c) => {
-                p.kids = true;
-                p.codigo = hash_codigo(id, c);
-            }
+        match codigo {
+            Some("") => p.codigo.clear(),
+            Some(c) if quatro_digitos(c) => p.codigo = hash_codigo(id, c),
             _ => {}
+        }
+        if id != PRINCIPAL && kids && !p.codigo.is_empty() {
+            p.kids = true;
+            p.idade_max = faixa_valida(idade_max);
+        } else {
+            p.kids = false;
+            p.idade_max = None;
         }
     }
     gravar(e);
@@ -402,7 +436,7 @@ pub fn mesclar(remotos: &[Perfil], remocoes: &[Remocao]) -> Vec<String> {
         novo.nome = limpar(&p.nome);
         if novo.id == PRINCIPAL {
             novo.kids = false;
-            novo.codigo.clear();
+            novo.idade_max = None;
         }
         if let Some(local) = e.lista.iter_mut().find(|x| x.id == p.id) {
             if p.em > local.em {
@@ -422,9 +456,12 @@ pub fn para_pacote() -> Vec<Value> {
         .into_iter()
         .map(|p| {
             let mut o = json!({"id": p.id, "nome": p.nome, "avatar": p.avatar, "em": p.em as i64});
+            if !p.codigo.is_empty() {
+                o["codigo"] = json!(p.codigo);
+            }
             if p.kids {
                 o["kids"] = json!(true);
-                o["codigo"] = json!(p.codigo);
+                o["idadeMax"] = json!(p.faixa());
             }
             o
         })

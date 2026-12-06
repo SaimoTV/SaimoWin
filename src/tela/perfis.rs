@@ -1,7 +1,8 @@
 //! "Quem está assistindo?": escolher, gerenciar e editar perfis (até 10, com
 //! avatar), desenhado por cima de tudo. Abre sozinho na partida com 2 ou mais
 //! perfis, pelo avatar do topo e pelos Ajustes. Perfil Kids: sair dele,
-//! gerenciar estando nele e editar um Kids pedem o código de 4 dígitos.
+//! gerenciar estando nele e abrir os Ajustes pedem o código; perfil com PIN pede
+//! o PIN para entrar, editar e apagar.
 
 use super::{botao, forte, normal, acento, SECUNDARIO, TEXTO};
 use crate::perfis::{self, Perfil};
@@ -22,6 +23,8 @@ enum Depois {
     Gerenciar,
     Editar(Option<Perfil>),
     Ajustes,
+    /// Passo intermediário: ainda falta o PIN do perfil de destino.
+    Pin(Perfil),
 }
 
 #[derive(Clone)]
@@ -36,6 +39,8 @@ pub struct Estado {
     nome: String,
     avatar: String,
     kids: bool,
+    idade_max: i32,
+    tirar_pin: bool,
     cod1: String,
     cod2: String,
     aviso: String,
@@ -54,6 +59,8 @@ impl Estado {
             nome: String::new(),
             avatar: perfis::AVATARES[0].into(),
             kids: false,
+            idade_max: 12,
+            tirar_pin: false,
             cod1: String::new(),
             cod2: String::new(),
             aviso: String::new(),
@@ -61,7 +68,12 @@ impl Estado {
         }
     }
 
-    /// Pede o código do Kids `p` (se for o caso) antes de seguir.
+    /// Só o Kids tranca sair, gerenciar e criar; o PIN de um perfil comum vale para entrar, editar e apagar.
+    fn com_codigo_do_kids(&mut self, atual: &Perfil, motivo: &str, depois: Depois) -> Option<Depois> {
+        if atual.kids { self.com_codigo(atual, motivo, depois) } else { Some(depois) }
+    }
+
+    /// Pede o código ou PIN de `p` (se tiver) antes de seguir.
     fn com_codigo(&mut self, p: &Perfil, motivo: &str, depois: Depois) -> Option<Depois> {
         if !perfis::pede_codigo(p) || (self.destrancado && p.id == perfis::id_ativo()) {
             return Some(depois);
@@ -79,6 +91,8 @@ impl Estado {
             perfis::AVATARES.iter().find(|a| !usados.iter().any(|u| u == *a)).unwrap_or(&perfis::AVATARES[0]).to_string()
         });
         self.kids = p.as_ref().is_some_and(|p| p.kids);
+        self.idade_max = p.as_ref().map(|p| p.faixa()).unwrap_or(12);
+        self.tirar_pin = false;
         self.cod1.clear();
         self.cod2.clear();
         self.aviso.clear();
@@ -158,6 +172,10 @@ pub fn desenhar(app: &mut App, ctx: &egui::Context) {
             }
         }
     }
+    // Depois do código do Kids, falta o PIN do perfil de destino (se tiver).
+    if let Some(Depois::Pin(p)) = acao.clone() {
+        acao = e.com_codigo(&p, &format!("Para entrar no perfil {}, digite o PIN dele.", p.nome), Depois::Entrar(p.id.clone()));
+    }
     match acao {
         Some(Depois::Entrar(id)) => {
             perfis::marcar_escolhido();
@@ -169,6 +187,7 @@ pub fn desenhar(app: &mut App, ctx: &egui::Context) {
         }
         Some(Depois::Gerenciar) => e.modo = Modo::Gerenciar,
         Some(Depois::Editar(p)) => e.abrir_edicao(p),
+        Some(Depois::Pin(_)) => {}
         Some(Depois::Ajustes) => {
             app.ajustes_liberados = true;
             app.aba = crate::Aba::Ajustes;
@@ -189,7 +208,7 @@ fn grade(ui: &mut egui::Ui, e: &mut Estado, acao: &mut Option<Depois>, fechar: &
     ui.add_space(30.0);
     ui.label(egui::RichText::new(if gerenciar { "Gerenciar perfis" } else { "Quem está assistindo?" }).font(forte(40.0)).color(TEXTO));
     if gerenciar {
-        ui.label(egui::RichText::new("Clique num perfil para mudar o nome, o avatar ou o Kids.").font(normal(15.0)).color(SECUNDARIO));
+        ui.label(egui::RichText::new("Clique num perfil para mudar o nome, o avatar, o PIN ou o Kids.").font(normal(15.0)).color(SECUNDARIO));
     }
     ui.add_space(28.0);
     let largura = (lista.len() + 1).min(6) as f32 * 150.0;
@@ -217,7 +236,9 @@ fn grade(ui: &mut egui::Ui, e: &mut Estado, acao: &mut Option<Depois>, fechar: &
                         } else if p.id == atual.id {
                             Some(Depois::Entrar(p.id.clone()))
                         } else {
-                            e.com_codigo(&atual, &format!("Para sair do perfil {}, digite o código.", atual.nome), Depois::Entrar(p.id.clone()))
+                            // Sai do Kids (código do Kids) e entra no perfil (PIN dele, se tiver).
+                            let destino = if perfis::pede_codigo(p) { Depois::Pin(p.clone()) } else { Depois::Entrar(p.id.clone()) };
+                            e.com_codigo_do_kids(&atual, &format!("Para sair do perfil {}, digite o código.", atual.nome), destino)
                         };
                     }
                 });
@@ -233,7 +254,7 @@ fn grade(ui: &mut egui::Ui, e: &mut Estado, acao: &mut Option<Depois>, fechar: &
                         *acao = if gerenciar {
                             Some(Depois::Editar(None))
                         } else {
-                            e.com_codigo(&atual, "Para criar um perfil, digite o código deste perfil Kids.", Depois::Editar(None))
+                            e.com_codigo_do_kids(&atual, "Para criar um perfil, digite o código deste perfil Kids.", Depois::Editar(None))
                         };
                     }
                 });
@@ -250,7 +271,7 @@ fn grade(ui: &mut egui::Ui, e: &mut Estado, acao: &mut Option<Depois>, fechar: &
             }
         } else {
             if botao(ui, None, "Gerenciar perfis", false).clicked() {
-                *acao = e.com_codigo(&atual, "Para gerenciar os perfis, digite o código deste perfil Kids.", Depois::Gerenciar);
+                *acao = e.com_codigo_do_kids(&atual, "Para gerenciar os perfis, digite o código deste perfil Kids.", Depois::Gerenciar);
             }
             if !e.obrigatoria && botao(ui, None, "Fechar", false).clicked() {
                 *fechar = true;
@@ -267,7 +288,7 @@ fn grade(ui: &mut egui::Ui, e: &mut Estado, acao: &mut Option<Depois>, fechar: &
     ui.add_space(18.0);
     ui.label(
         egui::RichText::new(format!(
-            "Cada perfil tem os seus favoritos, o que está assistindo e os recentes. As listas e os ajustes valem para todos. Até {} perfis. O perfil Kids só mostra filmes e séries classificados até 12 anos e nada adulto.",
+            "Cada perfil tem os seus favoritos, o que está assistindo e os recentes. As listas e os ajustes valem para todos. Até {} perfis. O perfil Kids só mostra filmes e séries classificados até a faixa etária escolhida e nada adulto.",
             perfis::MAXIMO
         ))
         .font(normal(12.5))
@@ -283,7 +304,7 @@ fn pedir_codigo(ui: &mut egui::Ui, e: &mut Estado, p: &Perfil, motivo: &str, dep
     ui.add_space(60.0);
     avatar(ui, &p.nome, &p.avatar, 90.0, None);
     ui.add_space(10.0);
-    ui.label(egui::RichText::new(format!("Código do perfil {}", p.nome)).font(forte(30.0)).color(TEXTO));
+    ui.label(egui::RichText::new(format!("{} do perfil {}", if p.kids { "Código" } else { "PIN" }, p.nome)).font(forte(30.0)).color(TEXTO));
     ui.label(egui::RichText::new(motivo).font(normal(15.0)).color(SECUNDARIO));
     ui.add_space(16.0);
     let campo = ui.add(egui::TextEdit::singleline(&mut e.codigo).password(true).hint_text("••••").desired_width(160.0).font(forte(26.0)).horizontal_align(egui::Align::Center));
@@ -334,16 +355,29 @@ fn editar(ui: &mut egui::Ui, e: &mut Estado, perfil: Option<Perfil>) {
     let ja_tinha = perfil.as_ref().is_some_and(|p| perfis::pede_codigo(p));
     if !principal {
         ui.add_space(14.0);
-        ui.checkbox(&mut e.kids, egui::RichText::new("Perfil Kids: só filmes e séries até 12 anos, nada adulto. Sair dele pede um código de 4 números.").color(TEXTO));
+        ui.checkbox(&mut e.kids, egui::RichText::new("Perfil Kids: só filmes e séries até a faixa etária, nada adulto. Sair dele pede o código de 4 números.").color(TEXTO));
         if e.kids {
-            ui.horizontal(|ui| {
-                ui.add_space(((ui.available_width() - 340.0) / 2.0).max(0.0));
-                ui.add(egui::TextEdit::singleline(&mut e.cod1).password(true).hint_text(if ja_tinha { "Novo código" } else { "Código" }).desired_width(160.0));
-                ui.add(egui::TextEdit::singleline(&mut e.cod2).password(true).hint_text("Repita o código").desired_width(160.0));
-                so4(&mut e.cod1);
-                so4(&mut e.cod2);
-            });
+            egui::ComboBox::from_label("Faixa etária")
+                .selected_text(if e.idade_max == 0 { "Livre".to_string() } else { format!("Até {} anos", e.idade_max) })
+                .show_ui(ui, |ui| {
+                    for f in perfis::FAIXAS {
+                        ui.selectable_value(&mut e.idade_max, f, if f == 0 { "Livre".to_string() } else { format!("Até {f} anos") });
+                    }
+                });
         }
+    }
+    ui.add_space(10.0);
+    ui.label(egui::RichText::new(if e.kids { "Código do Kids" } else { "PIN do perfil (opcional)" }).font(forte(15.0)).color(TEXTO));
+    ui.horizontal(|ui| {
+        ui.add_space(((ui.available_width() - 340.0) / 2.0).max(0.0));
+        let dica = if e.kids && !ja_tinha { "Código" } else if ja_tinha { "Novo PIN (opcional)" } else { "PIN de 4 números" };
+        ui.add(egui::TextEdit::singleline(&mut e.cod1).password(true).hint_text(dica).desired_width(160.0));
+        ui.add(egui::TextEdit::singleline(&mut e.cod2).password(true).hint_text("Repita o PIN").desired_width(160.0));
+        so4(&mut e.cod1);
+        so4(&mut e.cod2);
+    });
+    if ja_tinha && !e.kids {
+        ui.checkbox(&mut e.tirar_pin, egui::RichText::new("Tirar o PIN deste perfil").color(SECUNDARIO));
     }
     ui.label(egui::RichText::new(if e.aviso.is_empty() { " " } else { &e.aviso }).color(Color32::from_rgb(255, 179, 179)));
     ui.horizontal(|ui| {
@@ -352,28 +386,26 @@ fn editar(ui: &mut egui::Ui, e: &mut Estado, perfil: Option<Perfil>) {
             if e.nome.trim().is_empty() {
                 e.aviso = "Escreva um nome para o perfil.".into();
             } else {
-                let mut kids_codigo: Option<String> = None;
+                let mut codigo: Option<String> = None;
                 let mut ok = true;
-                if e.kids {
-                    if !e.cod1.is_empty() || !e.cod2.is_empty() || !ja_tinha {
-                        if e.cod1.len() != 4 {
-                            e.aviso = "O código do Kids tem 4 números.".into();
-                            ok = false;
-                        } else if e.cod1 != e.cod2 {
-                            e.aviso = "Os dois códigos não são iguais.".into();
-                            ok = false;
-                        } else {
-                            kids_codigo = Some(e.cod1.clone());
-                        }
+                if !e.cod1.is_empty() || !e.cod2.is_empty() || (e.kids && !ja_tinha) {
+                    if e.cod1.len() != 4 {
+                        e.aviso = if e.kids { "O código do Kids tem 4 números." } else { "O PIN tem 4 números." }.into();
+                        ok = false;
+                    } else if e.cod1 != e.cod2 {
+                        e.aviso = if e.kids { "Os dois códigos não são iguais." } else { "Os dois PINs não são iguais." }.into();
+                        ok = false;
+                    } else {
+                        codigo = Some(e.cod1.clone());
                     }
-                } else if perfil.as_ref().is_some_and(|p| p.kids) {
-                    kids_codigo = Some(String::new());
+                } else if e.tirar_pin && !e.kids {
+                    codigo = Some(String::new());
                 }
                 if ok {
                     match &perfil {
-                        Some(p) => perfis::editar(&p.id, &e.nome, &e.avatar, kids_codigo.as_deref()),
+                        Some(p) => perfis::editar(&p.id, &e.nome, &e.avatar, e.kids, e.idade_max, codigo.as_deref()),
                         None => {
-                            perfis::criar(&e.nome, &e.avatar, kids_codigo.as_deref());
+                            perfis::criar(&e.nome, &e.avatar, e.kids, e.idade_max, codigo.as_deref());
                         }
                     }
                     e.modo = Modo::Gerenciar;

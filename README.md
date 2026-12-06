@@ -492,7 +492,7 @@ Contrato comum dos apps: `SaimoPlayer/docs/perfis.md`. Até 10 perfis, cada um c
 para o aparelho todo. O perfil principal usa os dados de antes (ninguém perde nada ao atualizar).
 Com 2 ou mais perfis o app abre em "Quem está assistindo?". Perfil Kids: só filmes e séries com
 classificação até 12 anos (sem classificação, escondido), nada adulto, sem addons; sair dele,
-gerenciar perfis e abrir os Ajustes pedem um código de 4 dígitos (guardado como SHA-256). Controle
+gerenciar perfis e abrir os Ajustes pedem um código de 4 dígitos (guardado como SHA-256). A faixa etária do Kids (`idadeMax`: Livre, 10, 12, 14 ou 16; padrão 12) vale no filtro de classificação. Desde a 3.5.7 qualquer perfil (o principal também) pode ter um PIN opcional de 4 dígitos, no mesmo formato: pede o PIN para entrar, editar e apagar; tirar o PIN é editar. `codigo` e `idadeMax` viajam pelo Connect e pela conta. Controle
 parental visível no fim dos Ajustes, discreto: senha padrão 0000, trocável; no Kids nunca libera.
 
 Aqui: `src/perfis.rs` (pasta `perfis/<id>/`, SHA-256 próprio, sincronia direto nos arquivos de cada perfil), `src/tela/perfis.rs` (tela por cima de tudo); trocar de perfil reabre o programa. `SAIMO_FOTO_TELA=perfis` e `perfis-gerenciar` fotografam a tela.

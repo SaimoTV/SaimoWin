@@ -334,7 +334,10 @@ impl App {
                 .iter()
                 .filter_map(|o| {
                     let id = o.get("id")?.as_str()?.to_string();
-                    let kids = o.get("kids").and_then(Value::as_bool).unwrap_or(false);
+                    let codigo = o.get("codigo").and_then(Value::as_str).unwrap_or("").to_string();
+                    // Kids sem código não existe.
+                    let kids = o.get("kids").and_then(Value::as_bool).unwrap_or(false) && !codigo.is_empty();
+                    let idade_max = kids.then(|| o.get("idadeMax").and_then(Value::as_f64).map(|i| i as i32).filter(|i| crate::perfis::FAIXAS.contains(i)).unwrap_or(12));
                     Some((
                         crate::perfis::Perfil {
                             id,
@@ -342,7 +345,8 @@ impl App {
                             avatar: o.get("avatar").and_then(Value::as_str).unwrap_or("").to_string(),
                             em: o.get("em").and_then(Value::as_f64).unwrap_or(0.0),
                             kids,
-                            codigo: if kids { o.get("codigo").and_then(Value::as_str).unwrap_or("").to_string() } else { String::new() },
+                            codigo,
+                            idade_max,
                         },
                         o,
                     ))

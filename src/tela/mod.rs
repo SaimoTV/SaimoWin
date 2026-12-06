@@ -228,7 +228,7 @@ pub fn desenhar(app: &mut App, ui: &mut egui::Ui) {
                 ficha::serie(app, ui, &serie);
             } else if app.aba == Aba::Ajustes {
                 // No perfil Kids os Ajustes pedem o código (a criança não mexe nas listas).
-                if crate::perfis::pede_codigo(&crate::perfis::ativo()) && !app.ajustes_liberados {
+                if crate::perfis::kids_ativo() && crate::perfis::pede_codigo(&crate::perfis::ativo()) && !app.ajustes_liberados {
                     if app.perfis_tela.is_none() {
                         perfis::pedir_ajustes(app);
                     }
