@@ -179,6 +179,41 @@ pub fn grade_tela(app: &mut App, ui: &mut egui::Ui) {
         topo = segunda.bottom() + 10.0;
     }
 
+    // Coleções (colecoes.txt): Marvel, DC, Star Wars, Pixar, Netflix, temas.
+    if !app.franquias.vazio() && !matches!(app.aba, Aba::Favoritos | Aba::Extras | Aba::Animes | Aba::Doramas) {
+        let terceira = Rect::from_min_size(Pos2::new(conteudo.left(), topo), egui::vec2(conteudo.width(), 38.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(terceira), |ui| {
+            egui::ScrollArea::horizontal()
+                .id_salt("filtros-colecoes")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let mut escolhida: Option<Option<String>> = None;
+                        if pilula(ui, None, "Todas as coleções", app.filtro_colecao.is_none(), 34.0).clicked() {
+                            escolhida = Some(None);
+                        }
+                        let mut grupo = String::new();
+                        for f in app.franquias.filtros.clone() {
+                            if f.grupo != grupo {
+                                ui.add_space(12.0);
+                                grupo = f.grupo.clone();
+                            }
+                            let ativo = app.filtro_colecao.as_deref() == Some(f.id.as_str());
+                            if pilula(ui, None, &f.rotulo, ativo, 34.0).on_hover_text(&f.grupo).clicked() {
+                                escolhida = Some(if ativo { None } else { Some(f.id.clone()) });
+                            }
+                        }
+                        if let Some(c) = escolhida {
+                            app.filtro_colecao = c;
+                            app.foco_vod = 0;
+                        }
+                    });
+                });
+        });
+        topo = terceira.bottom() + 10.0;
+    }
+
     let lista = Rect::from_min_max(Pos2::new(area.left(), topo), area.max);
     ui.scope_builder(egui::UiBuilder::new().max_rect(lista), |ui| grade(app, ui));
 }

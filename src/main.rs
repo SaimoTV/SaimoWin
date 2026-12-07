@@ -19,6 +19,7 @@ mod destaques;
 mod generos;
 mod info_titulos;
 mod categorias_vod;
+mod colecoes_vod;
 mod novelinhas;
 mod ficha;
 mod catalogo;
@@ -279,6 +280,7 @@ enum Recado {
     Destaques(Vec<destaques::Fila>),
     Generos(generos::Generos),
     Categorias(categorias_vod::CategoriasVod),
+    Colecoes(colecoes_vod::ColecoesVod),
     Novelinhas(novelinhas::Novelinhas),
     Info(info_titulos::InfoDosTitulos),
     Episodios(String, Vec<vod::Episodio>),
@@ -681,6 +683,9 @@ struct App {
     pub info: info_titulos::InfoDosTitulos,
     /// Animes, doramas, novelas e kids do acervo (categorias.txt).
     pub categorias: categorias_vod::CategoriasVod,
+    /// Franquias, estúdios e canais, temas (colecoes.txt) e a escolhida na grade.
+    pub franquias: colecoes_vod::ColecoesVod,
+    pub filtro_colecao: Option<String>,
     /// As minisséries em pé da RedeFlix (novelinhas.txt).
     pub novelinhas: novelinhas::Novelinhas,
     /// A novelinha tocando agora: (id, episódio em que começou).
@@ -814,6 +819,11 @@ fn buscar_filmes(emissor: &std::sync::mpsc::Sender<Recado>) {
         let categorias = categorias_vod::baixar();
         if !categorias.vazio() {
             let _ = emissor.send(Recado::Categorias(categorias));
+        }
+        // Marvel, DC, Star Wars, Pixar, Netflix... (filtro "Coleção" da grade).
+        let colecoes = colecoes_vod::baixar();
+        if !colecoes.vazio() {
+            let _ = emissor.send(Recado::Colecoes(colecoes));
         }
         let novelinhas = novelinhas::baixar();
         if !novelinhas.lista.is_empty() {
@@ -1027,6 +1037,8 @@ impl App {
             filtro_vistos: 0,
             info: info_titulos::InfoDosTitulos::default(),
             categorias: categorias_vod::CategoriasVod::default(),
+            franquias: colecoes_vod::ColecoesVod::default(),
+            filtro_colecao: None,
             novelinhas: novelinhas::Novelinhas::default(),
             novelinha_tocando: None,
             heroi: None,
@@ -3044,6 +3056,10 @@ impl App {
                     self.categorias = lidas;
                     self.versao_dados = self.versao_dados.wrapping_add(1);
                 }
+                Recado::Colecoes(lidas) => {
+                    self.franquias = lidas;
+                    self.versao_dados = self.versao_dados.wrapping_add(1);
+                }
                 Recado::Novelinhas(lidas) => {
                     self.novelinhas = lidas;
                     self.versao_dados = self.versao_dados.wrapping_add(1);
@@ -3662,6 +3678,7 @@ impl App {
         self.filtro_anos.hash(&mut h);
         self.filtro_idade.hash(&mut h);
         self.filtro_nota.hash(&mut h);
+        self.filtro_colecao.hash(&mut h);
         self.filtro_vistos.hash(&mut h);
         if self.filtro_vistos != 0 { progresso::versao().hash(&mut h); }
         self.info.vazio().hash(&mut h);
@@ -3760,6 +3777,11 @@ impl App {
     fn passa_filtros(&self, titulo: &str, serie: bool, ano_do_indice: &str) -> bool {
         if self.filtro_vistos != 0 && progresso::foi_assistido(titulo, serie) != (self.filtro_vistos == 1) {
             return false;
+        }
+        if let Some(c) = &self.filtro_colecao {
+            if !self.franquias.tem(titulo, serie, c) {
+                return false;
+            }
         }
         if self.filtro_anos.is_none() && self.filtro_idade.is_none() && self.filtro_nota == 0 {
             return true;
