@@ -1245,6 +1245,32 @@ impl App {
         self.minhas_em_fundo(Some(id.to_string()), silencioso, move || minhas_listas::atualizar(&alvo));
     }
 
+    /// Salvar da edição: só o nome na hora; link novo é baixado em segundo plano.
+    pub fn minhas_editar(&mut self, id: &str, link: Option<&str>, nome: &str) -> Result<(), minhas_listas::Erro> {
+        let atual = self.minhas_meta.iter().find(|l| l.id == id).and_then(|l| l.link.clone());
+        match link.map(str::trim) {
+            Some(novo) if Some(novo) != atual.as_deref() => {
+                if !novo.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("http://")) && !novo.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) {
+                    return Err(minhas_listas::Erro::Esquema);
+                }
+                if self.minhas_ocupadas.iter().any(|i| i == id) {
+                    return Ok(());
+                }
+                let (alvo, novo, nome) = (id.to_string(), novo.to_string(), nome.to_string());
+                self.minhas_em_fundo(Some(alvo.clone()), false, move || minhas_listas::trocar_link(&alvo, &novo, &nome));
+            }
+            _ => {
+                minhas_listas::renomear(id, nome);
+                self.recarregar_minhas();
+                self.mandar_dados();
+                if let Some(d) = self.minhas_dialogo.as_mut() {
+                    d.sair_da_edicao();
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn minhas_alternar(&mut self, id: &str) {
         let ativa = self.minhas_meta.iter().find(|l| l.id == id).map(|l| l.ativa).unwrap_or(true);
         minhas_listas::definir_ativa(id, !ativa);
@@ -1272,11 +1298,13 @@ impl App {
         }
         match erro {
             None => {
-                if id.is_none() {
-                    if let Some(d) = self.minhas_dialogo.as_mut() {
+                if let Some(d) = self.minhas_dialogo.as_mut() {
+                    if id.is_none() {
                         d.link.clear();
                         d.nome.clear();
                         d.erro = None;
+                    } else if d.editando.is_some() && d.editando == id {
+                        d.sair_da_edicao();
                     }
                 }
                 self.recarregar_minhas();

@@ -421,6 +421,8 @@ pub enum Erro {
     SemCanais,
     Limite,
     Arquivo,
+    /// O mesmo link já está numa das listas.
+    Repetida,
     /// Conta com usuário e senha (Xtream): o motivo, já em português.
     Conta(&'static str),
 }
@@ -434,6 +436,7 @@ impl Erro {
             Erro::SemCanais => "Essa lista não tem canais",
             Erro::Limite => "Você já tem 10 listas. Remova uma para adicionar outra",
             Erro::Arquivo => "Não consegui ler esse arquivo",
+            Erro::Repetida => "Essa lista já está adicionada",
             Erro::Conta(m) => m,
         }
     }
@@ -603,6 +606,9 @@ pub fn adicionar(link: &str, nome: &str) -> Result<(), Erro> {
     if listar().len() >= MAXIMO_DE_LISTAS {
         return Err(Erro::Limite);
     }
+    if listar().iter().any(|l| l.link.as_deref() == Some(link)) {
+        return Err(Erro::Repetida);
+    }
     let lido = obter(link)?;
     guardar_nova(&lido, Some(link.to_string()), nome)?;
     crate::remocoes::anotar_lista(Some(link), false);
@@ -664,6 +670,58 @@ fn substituir_canais(id: &str, (canais, vod): &Lido) {
         l.canais = canais.len();
         gravar_indice(&listas);
     }
+}
+
+/// Só o nome (o link e os canais ficam).
+pub fn renomear(id: &str, nome: &str) {
+    let nome = nome.trim();
+    if nome.is_empty() {
+        return;
+    }
+    let _g = TRAVA.lock();
+    let mut listas = ler_indice();
+    if let Some(l) = listas.iter_mut().find(|l| l.id == id) {
+        l.nome = nome.to_string();
+        gravar_indice(&listas);
+    }
+}
+
+/// Troca o link (e o nome). O link novo é baixado antes: se não abrir, fica a
+/// lista de agora. O antigo vai para as remoções, para não voltar pela conta.
+pub fn trocar_link(id: &str, link: &str, nome: &str) -> Result<(), Erro> {
+    let link = link.trim();
+    if !comeca_com_http(link) {
+        return Err(Erro::Esquema);
+    }
+    let atual = listar();
+    let Some(antigo) = atual.iter().find(|l| l.id == id).map(|l| l.link.clone()) else { return Ok(()) };
+    if antigo.as_deref() == Some(link) {
+        renomear(id, nome);
+        return Ok(());
+    }
+    if atual.iter().any(|l| l.id != id && l.link.as_deref() == Some(link)) {
+        return Err(Erro::Repetida);
+    }
+    let (canais, vod) = obter(link)?;
+    {
+        let _g = TRAVA.lock();
+        let mut listas = ler_indice();
+        let Some(l) = listas.iter_mut().find(|l| l.id == id) else { return Ok(()) };
+        gravar_canais(id, &canais);
+        let r = crate::acervo_lista::gravar(&pasta_do_acervo(id), &vod);
+        l.link = Some(link.to_string());
+        if !nome.trim().is_empty() {
+            l.nome = nome.trim().to_string();
+        }
+        l.filmes = r.filmes;
+        l.series = r.series;
+        l.atualizada_em = agora();
+        l.canais = canais.len();
+        gravar_indice(&listas);
+    }
+    crate::remocoes::anotar_lista(antigo.as_deref(), true);
+    crate::remocoes::anotar_lista(Some(link), false);
+    Ok(())
 }
 
 pub fn definir_ativa(id: &str, ativa: bool) {

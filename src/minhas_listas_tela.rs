@@ -1,6 +1,6 @@
 //! A janela "Minhas listas" (Ajustes): adicionar o link de uma lista .m3u,
-//! atualizar, ativar/desativar e remover. O link digitado nunca é mostrado de
-//! volta; cada lista aparece pelo nome.
+//! editar (nome e link à vista para trocar), atualizar, ativar/desativar e
+//! remover.
 
 use crate::minhas_listas::{self as ml, Erro};
 use crate::tela::{botao, branco, forte, normal, rotulo_de_secao, Icone, acento, APAGADO, FUNDO, SECUNDARIO, TEXTO, VIVO};
@@ -18,16 +18,29 @@ pub struct Dialogo {
     /// A lista que espera o "Sim, remover".
     pub confirmar: Option<String>,
     pub focar: bool,
+    /// A lista sendo editada: o formulário mostra o nome e o link dela.
+    pub editando: Option<String>,
 }
 
 impl Dialogo {
     pub fn novo() -> Self {
         Dialogo { focar: true, ..Default::default() }
     }
+
+    pub fn sair_da_edicao(&mut self) {
+        self.editando = None;
+        self.link.clear();
+        self.usuario.clear();
+        self.senha.clear();
+        self.nome.clear();
+        self.erro = None;
+    }
 }
 
 enum Acao {
     Adicionar,
+    Editar(String),
+    CancelarEdicao,
     Arquivo,
     Atualizar(String),
     Alternar(String),
@@ -93,6 +106,8 @@ pub fn dialogo(app: &mut App, ctx: &egui::Context) {
                                             sub.push_str(" · desativada");
                                         }
                                         ui.label(egui::RichText::new(sub).font(normal(13.0)).color(SECUNDARIO));
+                                        let origem = l.link.as_deref().unwrap_or("Veio de um arquivo");
+                                        ui.add(egui::Label::new(egui::RichText::new(origem).font(normal(12.0)).color(APAGADO)).truncate());
                                     });
                                     if app.minhas_ocupadas.contains(&l.id) {
                                         ui.add(egui::Spinner::new().color(acento()));
@@ -104,6 +119,9 @@ pub fn dialogo(app: &mut App, ctx: &egui::Context) {
                                             d.confirmar = None;
                                         }
                                     } else {
+                                        if botao(ui, None, "Editar", false).clicked() {
+                                            acao = Some(Acao::Editar(l.id.clone()));
+                                        }
                                         if botao(ui, Some(Icone::Trocar), "Atualizar", false).clicked() {
                                             acao = Some(Acao::Atualizar(l.id.clone()));
                                         }
@@ -159,11 +177,25 @@ pub fn dialogo(app: &mut App, ctx: &egui::Context) {
                             ui.add(egui::Spinner::new().color(acento()));
                             ui.add_space(8.0);
                             ui.label(egui::RichText::new("Lendo a lista…").font(normal(14.0)).color(SECUNDARIO));
+                        } else if d.editando.is_some() {
+                            if d.editando.as_ref().is_some_and(|id| app.minhas_ocupadas.contains(id)) {
+                                ui.add(egui::Spinner::new().color(acento()));
+                                ui.add_space(8.0);
+                                ui.label(egui::RichText::new("Baixando a lista nova…").font(normal(14.0)).color(SECUNDARIO));
+                            } else {
+                                if botao(ui, Some(Icone::Certo), "Salvar alterações", true).clicked() {
+                                    acao = Some(Acao::Adicionar);
+                                }
+                                ui.add_space(8.0);
+                                if botao(ui, None, "Cancelar edição", false).clicked() {
+                                    acao = Some(Acao::CancelarEdicao);
+                                }
+                            }
                         } else if botao(ui, Some(Icone::Certo), "Adicionar lista", true).clicked() {
                             acao = Some(Acao::Adicionar);
                         }
                         ui.add_space(8.0);
-                        if !ocupado && botao(ui, None, "Escolher arquivo", false).clicked() {
+                        if !ocupado && d.editando.is_none() && botao(ui, None, "Escolher arquivo", false).clicked() {
                             acao = Some(Acao::Arquivo);
                         }
                         ui.add_space(8.0);
@@ -183,6 +215,42 @@ pub fn dialogo(app: &mut App, ctx: &egui::Context) {
         Some(Acao::Fechar) => {
             app.minhas_dialogo = None;
             return;
+        }
+        Some(Acao::Editar(id)) => {
+            if let Some(l) = listas.iter().find(|l| l.id == id) {
+                d.sair_da_edicao();
+                d.editando = Some(id);
+                d.link = l.link.clone().unwrap_or_default();
+                d.nome = l.nome.clone();
+                d.confirmar = None;
+                d.focar = true;
+            }
+        }
+        Some(Acao::CancelarEdicao) => d.sair_da_edicao(),
+        Some(Acao::Adicionar) if d.editando.is_some() => {
+            let id = d.editando.clone().unwrap_or_default();
+            let de_arquivo = listas.iter().any(|l| l.id == id && l.link.is_none());
+            let nome = d.nome.clone();
+            let link = if de_arquivo {
+                Ok(None)
+            } else {
+                crate::xtream::link_do_formulario(&d.link, &d.usuario, &d.senha).map(Some)
+            };
+            match link {
+                Err(m) => d.erro = Some(m),
+                Ok(link) => {
+                    // minhas_editar pode fechar a edição (só o nome): grava antes o que há.
+                    app.minhas_dialogo = Some(d.clone());
+                    match app.minhas_editar(&id, link.as_deref(), &nome) {
+                        Ok(()) => {
+                            if let Some(atual) = app.minhas_dialogo.clone() {
+                                d = atual;
+                            }
+                        }
+                        Err(e) => d.erro = Some(e.mensagem()),
+                    }
+                }
+            }
         }
         Some(Acao::Adicionar) => {
             let nome = d.nome.clone();

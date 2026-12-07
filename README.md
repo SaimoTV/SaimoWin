@@ -281,6 +281,11 @@ licença). O seletor é o nativo do
 Windows (`GetOpenFileNameW`, em `src/seletor.rs`, pela crate `windows` que o projeto já usa;
 roda numa thread). Lista de arquivo não guarda caminho nem link, não se atualiza
 sozinha e "Atualizar" reabre o seletor.
+**Editar** (3.5.11): cada lista mostra o link (ou "Veio de um arquivo") e tem o
+botão Editar, que põe nome e link no formulário para trocar. Link novo é baixado
+antes (`minhas_listas::trocar_link`, em segundo plano); se não abrir, fica a
+lista de agora; o antigo vai para as remoções. Só o nome: `renomear`. Link
+repetido é recusado (`Erro::Repetida`).
 Código: `src/minhas_listas.rs` (leitor, download, armazenamento; testes contra
 `tests/dados/edge.*` e, quando existe, o `br.m3u` do scratchpad) e
 `src/minhas_listas_tela.rs` (a janela). `SAIMO_FOTO_TELA=minhas-listas` fotografa a janela.
