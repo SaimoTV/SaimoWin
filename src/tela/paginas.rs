@@ -1092,6 +1092,10 @@ pub fn pagina(app: &mut App, ui: &mut egui::Ui) {
     let altura_do_destaque = if buscando { 128.0 } else { (area.height() * 0.30).clamp(150.0, 230.0) };
     destaque(app, ui, area, altura_do_destaque);
 
+    if matches!(app.aba, Aba::OnDemand | Aba::Filmes | Aba::Series) && crate::vod::tem_acervo() {
+        filtros_no_alto(app, ui, area);
+    }
+
     let lista = Rect::from_min_max(Pos2::new(area.left(), area.top() + altura_do_destaque), area.max);
     let tem_addons = crate::addons::tem_ativo();
     if filas.is_empty() || (app.aba.de_tipo() && !crate::vod::tem_acervo() && !tem_addons) {
@@ -1672,5 +1676,105 @@ mod testes {
         assert_eq!(ano_de("Duna", "2021"), 2021);
         assert_eq!(ano_de("Duna (2021)", ""), 2021);
         assert_eq!(ano_de("Blade Runner 2049", ""), 0);
+    }
+}
+
+/// Os filtros do acervo no alto do On Demand e das páginas de Filmes e Séries:
+/// tipo, gênero, coleção, ano, idade, nota, assistidos e ordem. Moram no `App`,
+/// então valem também na grade; escolher um abre a grade já filtrada (no On
+/// Demand, a de filmes, ou a do tipo escolhido).
+fn filtros_no_alto(app: &mut App, ui: &mut egui::Ui, area: Rect) {
+    let largura = (area.width() * 0.62).min(980.0);
+    let faixa = Rect::from_min_size(Pos2::new(area.right() - MARGEM - largura, area.top() + 14.0), egui::vec2(largura, 40.0));
+    let mut abrir: Option<Aba> = None;
+    let padrao = if app.aba == Aba::Series { Aba::Series } else { Aba::Filmes };
+    ui.scope_builder(egui::UiBuilder::new().max_rect(faixa).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+        egui::ScrollArea::horizontal()
+            .id_salt("filtros-no-alto")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let rotulo = |s: &str| egui::RichText::new(s).font(super::normal(15.0));
+                    if app.aba == Aba::OnDemand {
+                        ui.menu_button(rotulo("Tipo ▾"), |ui| {
+                            if ui.button("Filmes").clicked() { abrir = Some(Aba::Filmes); ui.close(); }
+                            if ui.button("Séries").clicked() { abrir = Some(Aba::Series); ui.close(); }
+                        });
+                    }
+                    if !app.generos.todos.is_empty() {
+                        let titulo = if app.genero.is_empty() { "Gênero ▾".to_string() } else { format!("{} ▾", app.genero) };
+                        ui.menu_button(rotulo(&titulo), |ui| {
+                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                                if ui.selectable_label(app.genero.is_empty(), "Todos").clicked() { app.genero.clear(); abrir = Some(padrao); ui.close(); }
+                                for nome in app.generos.todos.clone() {
+                                    if ui.selectable_label(app.genero == nome, &nome).clicked() { app.genero = nome; abrir = Some(padrao); ui.close(); }
+                                }
+                            });
+                        });
+                    }
+                    if !app.franquias.vazio() {
+                        let titulo = app.filtro_colecao.as_deref()
+                            .and_then(|id| app.franquias.filtros.iter().find(|f| f.id == id).map(|f| f.rotulo.clone()))
+                            .map(|r| format!("{r} ▾")).unwrap_or_else(|| "Coleção ▾".into());
+                        ui.menu_button(rotulo(&titulo), |ui| {
+                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                                if ui.selectable_label(app.filtro_colecao.is_none(), "Todas").clicked() { app.filtro_colecao = None; abrir = Some(padrao); ui.close(); }
+                                let mut grupo = String::new();
+                                for f in app.franquias.filtros.clone() {
+                                    if f.grupo != grupo {
+                                        grupo = f.grupo.clone();
+                                        ui.label(egui::RichText::new(&grupo).color(super::SECUNDARIO));
+                                    }
+                                    let ativo = app.filtro_colecao.as_deref() == Some(f.id.as_str());
+                                    if ui.selectable_label(ativo, &f.rotulo).clicked() { app.filtro_colecao = Some(f.id.clone()); abrir = Some(padrao); ui.close(); }
+                                }
+                            });
+                        });
+                    }
+                    if !app.info.vazio() {
+                        let titulo = if app.filtro_anos.is_some() { format!("{} ▾", app.rotulo_anos) } else { "Ano ▾".into() };
+                        ui.menu_button(rotulo(&titulo), |ui| {
+                            if ui.selectable_label(app.filtro_anos.is_none(), "Todos").clicked() { app.filtro_anos = None; abrir = Some(padrao); ui.close(); }
+                            for (r, faixa) in super::grade::faixas_de_ano() {
+                                if ui.selectable_label(app.filtro_anos == Some(faixa), &r).clicked() { app.filtro_anos = Some(faixa); app.rotulo_anos = r; abrir = Some(padrao); ui.close(); }
+                            }
+                        });
+                        let titulo = match app.filtro_idade { None => "Idade ▾".to_string(), Some(0) => "Livre ▾".into(), Some(i) => format!("Até {i} ▾") };
+                        ui.menu_button(rotulo(&titulo), |ui| {
+                            if ui.selectable_label(app.filtro_idade.is_none(), "Todas").clicked() { app.filtro_idade = None; abrir = Some(padrao); ui.close(); }
+                            for (r, i) in [("Livre", 0i8), ("Até 10", 10), ("Até 12", 12), ("Até 14", 14), ("Até 16", 16)] {
+                                if ui.selectable_label(app.filtro_idade == Some(i), r).clicked() { app.filtro_idade = Some(i); abrir = Some(padrao); ui.close(); }
+                            }
+                        });
+                        let titulo = if app.filtro_nota == 0 { "Nota ▾".to_string() } else { format!("{}+ ▾", app.filtro_nota) };
+                        ui.menu_button(rotulo(&titulo), |ui| {
+                            for n in [0u8, 6, 7, 8] {
+                                let r = if n == 0 { "Qualquer".to_string() } else { format!("{n} ou mais") };
+                                if ui.selectable_label(app.filtro_nota == n, r).clicked() { app.filtro_nota = n; abrir = Some(padrao); ui.close(); }
+                            }
+                        });
+                    }
+                    let titulo = match app.filtro_vistos { 1 => "Já assisti ▾", 2 => "Não assisti ▾", _ => "Assistidos ▾" };
+                    ui.menu_button(rotulo(titulo), |ui| {
+                        for (r, v) in [("Todos", 0u8), ("Já assisti", 1), ("Não assisti", 2)] {
+                            if ui.selectable_label(app.filtro_vistos == v, r).clicked() { app.filtro_vistos = v; abrir = Some(padrao); ui.close(); }
+                        }
+                    });
+                    ui.menu_button(rotulo("Ordem ▾"), |ui| {
+                        if ui.button("Mais novos").clicked() { app.ordem_az = false; app.ordem_extra = None; abrir = Some(padrao); ui.close(); }
+                        if ui.button("A a Z").clicked() { app.ordem_az = true; app.ordem_extra = None; abrir = Some(padrao); ui.close(); }
+                        if !app.info.vazio() {
+                            if ui.button("Populares").clicked() { app.ordem_extra = Some(crate::OrdemExtra::Populares); abrir = Some(padrao); ui.close(); }
+                            if ui.button("Mais bem avaliados").clicked() { app.ordem_extra = Some(crate::OrdemExtra::Melhores); abrir = Some(padrao); ui.close(); }
+                        }
+                    });
+                });
+            });
+    });
+    if let Some(aba) = abrir {
+        app.abrir_secao(aba);
+        app.explorar = true;
+        app.foco_vod = 0;
     }
 }

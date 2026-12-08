@@ -575,6 +575,10 @@ assinatura, não detecção de vírus.
 - **Debrid:** a caixinha de cada provedor não tinha nome e começava desmarcada; quem só colava a chave e salvava ficava sem Debrid (no celular basta colar). Agora digitar a chave liga o provedor, a caixinha se chama "Usar", e uma chave salva sem nenhum provedor ligado passa a valer. As esperas do TorBox, Real-Debrid e AllDebrid ficaram iguais às do Android (6 × 1,2 s), e se o Debrid não tiver o torrent pronto o filme toca pelo motor embutido.
 - **Atualização automática (Windows):** com versão nova, "Atualizar agora" baixa o `SaimoTV-Windows-Instalador.exe` dentro do app (barra de progresso), confere o SHA-256 do `versao.json` e roda o instalador com `/S`; o app fecha, o instalador espera até 20 s o `Saimo TV.exe` ficar livre, instala por cima e abre o app de novo (`.onInstSuccess`). Se não der, reabre a versão que estava (`.onInstFailed`). Falhou o download ou o hash: o aviso mostra o erro e oferece o navegador. No Linux continua abrindo o download. Só vale a partir da 3.5.5 (quem está na 3.5.4 atualiza uma vez pelo navegador).
 
+## Filtros globais no alto do On Demand (3.5.12)
+
+No On Demand e nas páginas de Filmes e Séries, uma barra no alto à direita traz Tipo, Gênero, Coleção, Ano, Idade, Nota, Assistidos e Ordem (`tela/paginas.rs::filtros_no_alto`). Os filtros são os mesmos campos do `App` que a grade usa, então valem em todo o acervo; escolher um abre a grade já filtrada (no On Demand, a de filmes, ou a do tipo escolhido).
+
 ## Coleções no On Demand (3.5.11)
 
 Terceira régua de filtros da grade: **coleções** em grupos, franquias (Marvel, DC, Star Wars...), estúdios e canais (Pixar, Netflix, HBO...) e temas (super-heróis, fatos reais...). Dados do `colecoes.txt` do catálogo (gerar_colecoes.py, do TMDB), lidos em `src/colecoes_vod.rs` (com teste); filtro em `App::passa_filtros` (`filtro_colecao`), régua em `src/tela/grade.rs`.

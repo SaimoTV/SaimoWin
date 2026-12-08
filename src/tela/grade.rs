@@ -714,7 +714,7 @@ fn acessibilidade(ui: &mut egui::Ui) {
 }
 
 /// Faixas de ano do filtro: os três últimos anos, as décadas e antes de 1990.
-fn faixas_de_ano() -> Vec<(String, (u32, u32))> {
+pub(crate) fn faixas_de_ano() -> Vec<(String, (u32, u32))> {
     use chrono::Datelike;
     let atual = chrono::Local::now().year() as u32;
     let mut out: Vec<(String, (u32, u32))> = (0..3).map(|k| ((atual - k).to_string(), (atual - k, atual - k))).collect();
