@@ -531,6 +531,11 @@ Remoções (3.3.3): o que sai do Continue assistindo (a série sai inteira), dos
 
 `vod.rs` lê `marcas.txt` depois das bases: a fonte 4K vai primeiro em cada versão e a barra mostra "fonte 1/3 · 4K" (o Saimo Connect também recebe "Fonte 1 · 4K").
 
+Quem tem placa de vídeo sem decodificação HEVC (Intel de 4ª geração e anteriores,
+por exemplo) pode ligar **Ajustes → Reprodução → Fontes 4K → Por último**: filmes e
+séries abrem em Full HD ou HD e o 4K fica de reserva. O padrão continua sendo o 4K
+primeiro (`fontes_4k_por_ultimo.txt`).
+
 ## Antivírus (Kaspersky "PDM:Trojan.Win32.Generic")
 
 O Inspetor do Sistema do Kaspersky acusava o Saimo TV por comportamento, não por assinatura. O que se parecia com malware e saiu:

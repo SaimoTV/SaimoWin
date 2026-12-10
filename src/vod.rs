@@ -78,9 +78,24 @@ pub fn selo(url: &str) -> Option<String> {
     }.to_string())
 }
 
+/// Ajuste "Fontes 4K": placa de vídeo antiga não decodifica HEVC 4K e o filme engasga.
+const ARQUIVO_4K_POR_ULTIMO: &str = "fontes_4k_por_ultimo.txt";
+
+pub fn quatro_k_por_ultimo() -> bool {
+    std::fs::read_to_string(crate::catalogo::pasta().join(ARQUIVO_4K_POR_ULTIMO))
+        .map(|t| t.trim() == "1")
+        .unwrap_or(false)
+}
+
+pub fn guardar_quatro_k_por_ultimo(ligado: bool) {
+    let _ = std::fs::write(crate::catalogo::pasta().join(ARQUIVO_4K_POR_ULTIMO), if ligado { "1" } else { "0" });
+}
+
 /// Ordem de preferência, a mesma do Mac: 4K, FHD/HDR, sem marca (costuma ser 1080p), HD, SD.
-fn posicao_da_qualidade(q: Option<&str>) -> u8 {
+/// Com "4K por último" ligado, o 4K vai para o fim e fica só de reserva.
+fn posicao_da_qualidade(q: Option<&str>, quatro_k_no_fim: bool) -> u8 {
     match q {
+        Some("4k") | Some("uhd") if quatro_k_no_fim => 5,
         Some("4k") | Some("uhd") => 0,
         Some("fhd") | Some("hdr") => 1,
         Some("hd") => 3,
@@ -92,7 +107,8 @@ fn posicao_da_qualidade(q: Option<&str>) -> u8 {
 fn ordenar_por_qualidade(urls: &mut [String]) {
     let mapa = QUALIDADES.lock().unwrap();
     let Some(mapa) = mapa.as_ref() else { return };
-    urls.sort_by_key(|u| posicao_da_qualidade(mapa.get(u).map(|s| s.as_str())));
+    let no_fim = quatro_k_por_ultimo();
+    urls.sort_by_key(|u| posicao_da_qualidade(mapa.get(u).map(|s| s.as_str()), no_fim));
 }
 
 /// Lê as marcas de qualidade uma vez, depois das bases (os endereços vêm como "base:id").
@@ -400,7 +416,10 @@ fn colecao_bruto(tipo: &str) -> Vec<(Serie, Vec<Episodio>)> {
         if identidade.is_none() { continue; }
         let campos: Vec<&str> = linha.split('\t').collect();
         if campos.len() < 4 { continue; }
-        let urls = crate::fontes_desativadas::peneirar(campos[3].split(',').filter_map(montar).collect());
+        let mut urls = crate::fontes_desativadas::peneirar(campos[3].split(',').filter_map(montar).collect());
+        if quatro_k_por_ultimo() {
+            ordenar_por_qualidade(&mut urls);
+        }
         if urls.is_empty() { continue; }
         episodios.push(Episodio {
             temporada: campos[0].parse().unwrap_or(0),
@@ -436,7 +455,10 @@ pub fn episodios(letra: &str, serie: &Serie) -> Vec<Episodio> {
         if campos.len() < 4 {
             continue;
         }
-        let urls = crate::fontes_desativadas::peneirar(campos[3].split(',').filter_map(montar).collect());
+        let mut urls = crate::fontes_desativadas::peneirar(campos[3].split(',').filter_map(montar).collect());
+        if quatro_k_por_ultimo() {
+            ordenar_por_qualidade(&mut urls);
+        }
         if urls.is_empty() {
             continue;
         }
@@ -490,6 +512,17 @@ fn busca_do_texto(texto: &str) -> Vec<Achado> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn quatro_k_vai_para_o_fim_so_quando_pedido() {
+        let ordem = |no_fim: bool| {
+            let mut q = [Some("sd"), Some("4k"), None, Some("fhd"), Some("hd")];
+            q.sort_by_key(|q| posicao_da_qualidade(*q, no_fim));
+            q
+        };
+        assert_eq!(ordem(false), [Some("4k"), Some("fhd"), None, Some("hd"), Some("sd")]);
+        assert_eq!(ordem(true), [Some("fhd"), None, Some("hd"), Some("sd"), Some("4k")]);
+    }
 
     #[test]
     #[ignore = "usa a rede"]
