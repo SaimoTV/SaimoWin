@@ -15,6 +15,7 @@ mod diagnostico;
 mod atualizacao;
 mod fontes_desativadas;
 mod fonte_preferida;
+mod qualidade;
 mod destaques;
 mod generos;
 mod info_titulos;
@@ -1131,6 +1132,33 @@ impl App {
             .collect()
     }
 
+    /// Troca a qualidade preferida e reordena os canais na hora, sem perder a
+    /// fonte que está no ar (nas duas telas).
+    pub fn alternar_qualidade(&mut self) {
+        let no_ar = |canais: &[catalogo::Canal], t: Option<&Tocando>| {
+            t.and_then(|t| canais.get(t.canal).and_then(|c| c.fontes.get(t.fonte)).map(|f| (t.canal, f.url.clone())))
+        };
+        let principal = no_ar(&self.canais, self.tocando.as_ref());
+        let outra = no_ar(&self.canais, self.outra_tela.as_ref().and_then(|o| o.tocando.as_ref()));
+        let nome_outra = outra.as_ref().and_then(|(i, _)| self.canais.get(*i)).map(|c| c.nome.clone());
+        qualidade::guardar(qualidade::preferida().seguinte());
+        self.reordenar();
+        if let (Some((_, url)), Some(t)) = (principal, self.tocando.as_mut()) {
+            if let Some(i) = self.canais.get(t.canal).and_then(|c| c.fontes.iter().position(|f| f.url == url)) {
+                t.fonte = i;
+            }
+        }
+        if let (Some((_, url)), Some(nome), Some(t)) = (outra, nome_outra, self.outra_tela.as_mut().and_then(|o| o.tocando.as_mut())) {
+            if let Some(c) = self.canais.iter().position(|c| c.nome == nome) {
+                t.canal = c;
+                if let Some(i) = self.canais[c].fontes.iter().position(|f| f.url == url) {
+                    t.fonte = i;
+                }
+            }
+        }
+        self.aviso = Some((format!("Qualidade preferida: {}", qualidade::preferida().nome()), Instant::now()));
+    }
+
     fn reordenar(&mut self) {
         let atual = self.tocando.as_ref().and_then(|t| self.canais.get(t.canal)).map(|c| c.nome.clone());
         // Sempre da lista publicada: peneirar a que já está na tela faria o
@@ -1154,6 +1182,7 @@ impl App {
             }
         }
         catalogo::ordenar(&mut lista, &self.favoritos);
+        qualidade::ordenar_canais(&mut lista);
         self.canais = lista;
         if let Some(nome) = atual {
             if let Some(novo) = self.canais.iter().position(|c| c.nome == nome) {
@@ -2675,7 +2704,9 @@ impl App {
         // Sintonia nova começa pela fonte que tocou da última vez.
         let fonte = if nova && fonte == 0 {
             let urls: Vec<&str> = c.fontes.iter().map(|f| f.url.as_str()).collect();
-            fonte_preferida::do_canal(&c.nome, &urls).unwrap_or(0)
+            fonte_preferida::do_canal(&c.nome, &urls)
+                .filter(|&i| qualidade::lembrada_vale(c, i))
+                .unwrap_or(0)
         } else {
             fonte
         };
@@ -3133,7 +3164,14 @@ impl App {
                         self.carregando_vod = false;
                     }
                 }
-                Recado::StreamsAddon(id, streams) => {
+                Recado::StreamsAddon(id, mut streams) => {
+                    let p = qualidade::preferida();
+                    if p != qualidade::Preferida::Automatica {
+                        streams.sort_by_cached_key(|s| {
+                            let texto = [&s.name, &s.title, &s.description].map(|t| t.as_deref().unwrap_or("")).join(" ");
+                            p.posicao(qualidade::marca(&texto))
+                        });
+                    }
                     if id == self.id_seletor_addon {
                         if let Some(sel) = self.seletor_addon.as_mut() {
                             sel.carregando = false;

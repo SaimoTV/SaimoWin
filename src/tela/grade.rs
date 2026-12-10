@@ -481,8 +481,12 @@ pub fn ajustes(app: &mut App, ui: &mut egui::Ui) {
                 if linha(ui, "Áudio Inteligente", if app.audio_inteligente { "Ligado: normaliza e equilibra o volume de todos os canais" } else { "Desligado: áudio original da transmissão" }, Icone::Som).clicked() {
                     acao = Some(10);
                 }
-                let fontes_4k = if crate::vod::quatro_k_por_ultimo() { "Por último: filmes e séries abrem em Full HD ou HD" } else { "Primeiro: a melhor imagem (pede placa de vídeo recente)" };
-                if linha(ui, "Fontes 4K", fontes_4k, Icone::TelaCheia).clicked() {
+                let qualidade = crate::qualidade::preferida();
+                let qualidade = match qualidade {
+                    crate::qualidade::Preferida::Automatica => "Automática: a melhor fonte primeiro".to_string(),
+                    p => format!("{}: abre até essa qualidade; as maiores ficam de reserva", p.nome()),
+                };
+                if linha(ui, "Qualidade preferida", &qualidade, Icone::TelaCheia).clicked() {
                     acao = Some(71);
                 }
                 if linha(ui, "Zero Delay (Menor Atraso)", &app.rotulo_zero_delay(), Icone::Velocidade).clicked() {
@@ -610,7 +614,7 @@ pub fn ajustes(app: &mut App, ui: &mut egui::Ui) {
         Some(7) => app.alternar_upscaling(),
         Some(10) => app.alternar_audio_inteligente(),
         Some(11) => app.alternar_zero_delay(),
-        Some(71) => crate::vod::guardar_quatro_k_por_ultimo(!crate::vod::quatro_k_por_ultimo()),
+        Some(71) => app.alternar_qualidade(),
         Some(1) => {
             let ordem = [1.0, 1.25, 1.5, 2.0, 0.75];
             let atual = ordem.iter().position(|v| *v == app.velocidade).unwrap_or(0);
