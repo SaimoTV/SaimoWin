@@ -155,6 +155,7 @@ fn chave(app: &App) -> u64 {
     app.liberado.hash(&mut h);
     (app.filas.len(), app.acervo.len(), app.canais.len(), app.radios.len(), app.eventos.len()).hash(&mut h);
     (app.descoberta_addons.len(), app.busca_addons_resultados.len(), crate::addons::tem_ativo()).hash(&mut h);
+    (&app.busca_pessoas_termo, app.busca_pessoas.len(), app.generos.vazio()).hash(&mut h);
     app.colecoes_carregadas().hash(&mut h);
     (app.categorias.vazio(), app.novelinhas.lista.len()).hash(&mut h);
     // O que passa agora no canal e o grupo do jogo mudam com o relógio.
@@ -1030,6 +1031,25 @@ fn busca(app: &App) -> Vec<Fila> {
         Fila { titulo: "Séries".into(), tipo: Tipo::Capa, cartoes: achados(true) },
         Fila { titulo: "Animes e doramas".into(), tipo: Tipo::Capa, cartoes: colecoes },
     ];
+    // Pessoas (atores e diretores) com o nome digitado: o que cada uma tem aqui.
+    if app.busca_pessoas_termo == app.busca_vod.trim() {
+        for (nome, creditos) in &app.busca_pessoas {
+            let trabalhos = crate::ficha::no_acervo(creditos, &app.generos, &app.acervo);
+            if trabalhos.is_empty() {
+                continue;
+            }
+            let cartoes = trabalhos
+                .iter()
+                .take(40)
+                .map(|t| {
+                    let a = &t.achado;
+                    let item = ItemNaTela { titulo: a.titulo.clone(), detalhe: a.ano.clone(), serie: a.serie, letra: a.letra.clone() };
+                    cartao_de_titulo(app, item, None)
+                })
+                .collect();
+            filas.push(Fila { titulo: format!("Com {nome}"), tipo: Tipo::Capa, cartoes });
+        }
+    }
     if crate::addons::tem_ativo() && !app.busca_addons_resultados.is_empty() {
         let filmes_addons: Vec<Cartao> = app
             .busca_addons_resultados

@@ -263,6 +263,33 @@ pub fn creditos_de(ator: u32) -> Vec<Credito> {
     saida
 }
 
+/// Quem tem esse nome no TMDB (atores e diretores), do mais conhecido ao
+/// menos: no máximo três, para a busca por nome de pessoa.
+pub fn pessoas_com_nome(nome: &str) -> Vec<(u32, String)> {
+    let q: String = nome
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b' ' => "%20".to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    let Some(json) = crate::rede::json(&format!("{BASE}/search/person?api_key={CHAVE}&language=pt-BR&query={q}")) else {
+        return Vec::new();
+    };
+    json["results"]
+        .as_array()
+        .map(|lista| {
+            lista
+                .iter()
+                .filter(|p| matches!(p["known_for_department"].as_str(), Some("Acting") | Some("Directing")))
+                .filter_map(|p| Some((p["id"].as_u64()? as u32, p["name"].as_str()?.to_string())))
+                .take(3)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// O que um ator fez **e que existe neste acervo**.
 ///
 /// A filmografia inteira do TMDB não serve de dentro do aplicativo: listar
@@ -453,3 +480,4 @@ fn buscar_temporada_tmdb(id: u32, numero: u32) -> Vec<EpisodioTmdb> {
         })
         .unwrap_or_default()
 }
+

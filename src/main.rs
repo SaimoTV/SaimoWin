@@ -292,6 +292,9 @@ enum Recado {
     /// Os trabalhos de um ator, como o TMDB os devolve. O cruzamento com o
     /// acervo é feito na thread do desenho, que é onde o índice está.
     Filmografia(u32, Vec<ficha::Credito>),
+    /// A busca por nome de pessoa: o termo e, de cada pessoa achada, o nome e
+    /// os trabalhos dela no TMDB.
+    BuscaPessoas(String, Vec<(String, Vec<ficha::Credito>)>),
     /// As legendas do OpenSubtitles para o título que está tocando.
     Legendas(String, Vec<legendas::Opcao>),
     /// O arquivo de uma legenda foi baixado (ou não).
@@ -744,6 +747,12 @@ struct App {
     pub busca_addons_resultados: Vec<addons_tela::ObraAddon>,
     pub busca_addons_carregando: bool,
     busca_addons_ultima: String,
+    /// Busca por nome de ator/diretor: o termo pedido, quando mudou (espera o
+    /// termo parar) e o que veio — cada pessoa com o que ela tem no acervo.
+    busca_pessoas_ultima: String,
+    busca_pessoas_mudou: Option<Instant>,
+    pub busca_pessoas_termo: String,
+    pub busca_pessoas: Vec<(String, Vec<ficha::Credito>)>,
     obras_addons_cache: HashMap<String, addons_tela::ObraAddon>,
     id_seletor_addon: u64,
     proximo_addon_em_curso: bool,
@@ -1074,6 +1083,10 @@ impl App {
             busca_addons_resultados: Vec::new(),
             busca_addons_carregando: false,
             busca_addons_ultima: String::new(),
+            busca_pessoas_ultima: String::new(),
+            busca_pessoas_mudou: None,
+            busca_pessoas_termo: String::new(),
+            busca_pessoas: Vec::new(),
             obras_addons_cache: addons_tela::carregar_obras_salvas(),
             id_seletor_addon: 0,
             proximo_addon_em_curso: false,
@@ -2102,6 +2115,40 @@ impl App {
         });
     }
 
+    /// Busca por nome de pessoa (TMDB), como no Mac e na TV Box: só com o termo
+    /// parado há meio segundo e com quatro letras ou mais; o cruzamento com o
+    /// acervo é feito quando a resposta chega.
+    fn cuidar_da_busca_de_pessoas(&mut self, ctx: &egui::Context) {
+        if self.aba != Aba::Buscar {
+            return;
+        }
+        let q = self.busca_vod.trim().to_string();
+        if q == self.busca_pessoas_ultima {
+            return;
+        }
+        let agora = Instant::now();
+        let desde = *self.busca_pessoas_mudou.get_or_insert(agora);
+        if agora.duration_since(desde) < Duration::from_millis(500) {
+            ctx.request_repaint_after(Duration::from_millis(520) - agora.duration_since(desde));
+            return;
+        }
+        self.busca_pessoas_mudou = None;
+        self.busca_pessoas_ultima = q.clone();
+        if q.chars().count() < 4 {
+            self.busca_pessoas.clear();
+            self.busca_pessoas_termo.clear();
+            return;
+        }
+        let emissor = self.emissor.clone();
+        std::thread::spawn(move || {
+            let pessoas: Vec<(String, Vec<ficha::Credito>)> = ficha::pessoas_com_nome(&q)
+                .into_iter()
+                .map(|(id, nome)| (nome, ficha::creditos_de(id)))
+                .collect();
+            let _ = emissor.send(Recado::BuscaPessoas(q, pessoas));
+        });
+    }
+
     fn cuidar_dos_addons(&mut self) {
         if addons::tem_ativo() && !self.descoberta_pedida {
             self.atualizar_descoberta_addons();
@@ -2741,16 +2788,6 @@ impl App {
         }
     }
 
-    fn escolher_fonte_seguinte(&mut self) {
-        let Some(t) = self.tocando.as_ref() else { return };
-        let (canal, fonte) = (t.canal, t.fonte);
-        let total = self.canais.get(canal).map(|c| c.fontes.len()).unwrap_or(0);
-        if total <= 1 {
-            return;
-        }
-        self.tocar(canal, (fonte + 1) % total, false);
-    }
-
     fn cuidar_do_mpv(&mut self, ctx: &egui::Context) {
         let avisos: Vec<mpv::Aviso> = self.mpv.as_ref().map(|m| m.avisos().collect()).unwrap_or_default();
         for aviso in avisos {
@@ -3107,6 +3144,14 @@ impl App {
                 Recado::DescobertaAddons(filas) => {
                     self.descoberta_addons = filas;
                     self.carregando_vod = false;
+                }
+                Recado::BuscaPessoas(consulta, pessoas) => {
+                    if consulta == self.busca_vod.trim() {
+                        // O cruzamento com o acervo é feito ao montar a página:
+                        // as fichas (ids do TMDB) podem chegar depois.
+                        self.busca_pessoas = pessoas;
+                        self.busca_pessoas_termo = consulta;
+                    }
                 }
                 Recado::BuscaAddons(consulta, itens) => {
                     if consulta == self.busca_vod.trim() {
@@ -3546,11 +3591,11 @@ impl App {
                     self.tocar(foco, 0, true);
                 }
             }
+            // Com a lista aberta, ←/→ trocam de categoria (tela/aovivo.rs); a
+            // fonte se troca pelo menu de fontes dos controles.
             egui::Key::ArrowRight => {
                 if self.tocando_vod.is_some() {
                     self.avancar(10.0);
-                } else {
-                    self.escolher_fonte_seguinte();
                 }
             }
             egui::Key::ArrowLeft => {
@@ -5114,6 +5159,23 @@ fn foto_de_teste(app: &mut App, ctx: &egui::Context) {
     ctx.request_repaint_after(Duration::from_millis(200));
 
     let espera = std::env::var("SAIMO_FOTO_ESPERA").ok().and_then(|v| v.parse().ok()).unwrap_or(18);
+    // SAIMO_FOTO_TECLAS=Right,Right,Down: uma tecla por segundo, a partir de
+    // dois segundos depois de escolher a tela (conferir navegação sem teclado).
+    if let Ok(teclas) = std::env::var("SAIMO_FOTO_TECLAS") {
+        static APERTADAS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let lista: Vec<&str> = teclas.split(',').map(str::trim).filter(|t| !t.is_empty()).collect();
+        let antes: u64 = std::env::var("SAIMO_FOTO_ANTES").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+        let feitas = APERTADAS.load(std::sync::atomic::Ordering::SeqCst);
+        if feitas < lista.len() && inicio.elapsed() > Duration::from_secs(antes + 2 + feitas as u64) {
+            if let Some(key) = egui::Key::from_name(lista[feitas]) {
+                ctx.input_mut(|i| {
+                    i.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
+                    i.keys_down.insert(key);
+                });
+            }
+            APERTADAS.store(feitas + 1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
     static ESCOLHIDA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let antes = std::env::var("SAIMO_FOTO_ANTES").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
     if inicio.elapsed() > Duration::from_secs(antes) && !ESCOLHIDA.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -5136,6 +5198,12 @@ fn foto_de_teste(app: &mut App, ctx: &egui::Context) {
             "radios" => app.abrir_secao(Aba::Radios),
             "favoritos" => app.abrir_secao(Aba::Favoritos),
             "buscar" => {
+                app.boas_vindas = false;
+                app.conta.aberta = false;
+                // SAIMO_FOTO_FILMES=https://…/: acervo só para a foto.
+                if let Ok(base) = std::env::var("SAIMO_FOTO_FILMES") {
+                    app.aplicar_listas(vec![(listas::Lista::Filmes, Some(base))]);
+                }
                 app.abrir_secao(Aba::Buscar);
                 app.busca_vod = std::env::var("SAIMO_FOTO_BUSCA").unwrap_or_else(|_| "amor".into());
             }
@@ -5164,7 +5232,16 @@ fn foto_de_teste(app: &mut App, ctx: &egui::Context) {
                 app.abrir_minhas_listas();
             }
             "favoritos-vazio" => app.abrir_secao(Aba::Favoritos),
-            "aovivo" => app.lista_aberta = true,
+            "aovivo" => {
+                app.boas_vindas = false;
+                // SAIMO_FOTO_CANAIS=https://…/: lista de canais só para a foto.
+                if let Ok(base) = std::env::var("SAIMO_FOTO_CANAIS") {
+                    app.aplicar_listas(vec![(listas::Lista::Canais, Some(base))]);
+                }
+                app.abrir_secao(Aba::Canais);
+                app.conta.aberta = false;
+                app.lista_aberta = true;
+            }
             "aovivo-busca" => {
                 app.lista_aberta = true;
                 app.busca = std::env::var("SAIMO_FOTO_BUSCA").unwrap_or_default();
@@ -5315,6 +5392,7 @@ impl eframe::App for App {
         brilho::antes_do_quadro(ctx);
         self.cuidar_dos_recados(ctx);
         self.cuidar_dos_addons();
+        self.cuidar_da_busca_de_pessoas(ctx);
         self.cuidar_dos_eventos(ctx);
         self.cuidar_do_mpv(ctx);
         self.cuidar_do_connect(ctx);

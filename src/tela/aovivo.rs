@@ -136,38 +136,95 @@ fn lista(app: &mut App, ui_pai: &mut egui::Ui) {
                 .collect();
             ui.add_space(10.0);
             let mut pular_para: Option<f32> = None;
-            // Mouse comum só gira na vertical: a roda, sobre as categorias, anda para o lado
-            // (sem isto, as categorias além da borda do painel não dava para alcançar).
-            let id_roda = egui::Id::new("secoes-canais-roda");
-            let pendente: Option<f32> = ui.data_mut(|d| d.remove_temp(id_roda));
-            let mut area = egui::ScrollArea::horizontal()
-                .id_salt("secoes-canais")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-            if let Some(x) = pendente {
-                area = area.horizontal_scroll_offset(x);
+            // Seção escolhida (clique na pílula, setas ‹ › ou ←/→ do teclado):
+            // a lista pula até ela e o primeiro canal dela fica em foco, então a
+            // pílula fica marcada. Antes o clique só rolava a lista e a pílula
+            // não marcava; e as seções além da borda (depois de Notícias) não
+            // davam para alcançar sem roda de mouse.
+            let mut ir_para_secao: Option<usize> = None;
+            let atual = secoes.iter().position(|(n, _)| secao_do_foco.as_deref() == Some(n.as_str()));
+            let digitando = ui.ctx().memory(|m| m.focused().is_some());
+            if !digitando && !secoes.is_empty() {
+                let (esq, dir) = ui.input(|i| (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight)));
+                if esq {
+                    ir_para_secao = Some(atual.map_or(0, |a| a.saturating_sub(1)));
+                } else if dir {
+                    ir_para_secao = Some(atual.map_or(0, |a| (a + 1).min(secoes.len() - 1)));
+                }
             }
-            let saida = area
-                .show(ui, |ui| {
+            let id_roda = egui::Id::new("secoes-canais-roda");
+            let id_largura = egui::Id::new("secoes-canais-largura");
+            let pendente: Option<f32> = ui.data_mut(|d| d.remove_temp(id_roda));
+            // (largura do conteúdo, largura visível, deslocamento) do quadro anterior.
+            let medidas: Option<(f32, f32, f32)> = ui.data(|d| d.get_temp(id_largura));
+            let transborda = medidas.is_some_and(|(c, v, _)| c > v + 1.0);
+            let passo_seta = 260.0;
+            let mut saida_area = None;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if transborda {
+                    let (_, _, x) = medidas.unwrap_or_default();
+                    if super::botao_redondo(ui, Icone::Esquerda, 32.0, "Categorias anteriores", false).clicked() {
+                        ui.data_mut(|d| d.insert_temp(id_roda, (x - passo_seta).max(0.0)));
+                        ui.ctx().request_repaint();
+                    }
+                }
+                let reserva = if transborda { 38.0 } else { 0.0 };
+                let mut area = egui::ScrollArea::horizontal()
+                    .id_salt("secoes-canais")
+                    .max_width(ui.available_width() - reserva)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                if let Some(x) = pendente {
+                    area = area.horizontal_scroll_offset(x);
+                }
+                let saida = area.show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        for (nome, posicao) in &secoes {
+                        for (k, (nome, _)) in secoes.iter().enumerate() {
                             let ativa = secao_do_foco.as_deref() == Some(nome.as_str());
                             let resposta = secao(ui, nome, ativa);
-                            if ativa && ui.input(|i| i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowUp)) {
+                            let teclado = ui.input(|i| {
+                                i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::ArrowUp)
+                                    || i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowRight)
+                            });
+                            if (ativa && teclado) || ir_para_secao == Some(k) {
                                 resposta.scroll_to_me(Some(egui::Align::Center));
                             }
                             if resposta.clicked() {
-                                pular_para = Some(*posicao as f32 * ALTURA_DA_LINHA);
+                                ir_para_secao = Some(k);
                             }
                         }
                     });
                 });
-            if ui.rect_contains_pointer(saida.inner_rect) {
-                let roda = ui.input(|i| i.smooth_scroll_delta);
-                let passo = if roda.x.abs() > roda.y.abs() { roda.x } else { roda.y };
-                if passo != 0.0 {
-                    let x = (saida.state.offset.x - passo).max(0.0);
-                    ui.data_mut(|d| d.insert_temp(id_roda, x));
+                if transborda {
+                    let x = saida.state.offset.x;
+                    if super::botao_redondo(ui, Icone::Direita, 32.0, "Mais categorias", false).clicked() {
+                        let max = (saida.content_size.x - saida.inner_rect.width()).max(0.0);
+                        ui.data_mut(|d| d.insert_temp(id_roda, (x + passo_seta).min(max)));
+                        ui.ctx().request_repaint();
+                    }
+                }
+                saida_area = Some(saida);
+            });
+            if let Some(saida) = saida_area {
+                ui.data_mut(|d| d.insert_temp(id_largura, (saida.content_size.x, saida.inner_rect.width(), saida.state.offset.x)));
+                if ui.rect_contains_pointer(saida.inner_rect) {
+                    let roda = ui.input(|i| i.smooth_scroll_delta);
+                    let passo = if roda.x.abs() > roda.y.abs() { roda.x } else { roda.y };
+                    if passo != 0.0 {
+                        let x = (saida.state.offset.x - passo).max(0.0);
+                        ui.data_mut(|d| d.insert_temp(id_roda, x));
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
+            if let Some(k) = ir_para_secao {
+                if let Some((_, posicao)) = secoes.get(k) {
+                    pular_para = Some(*posicao as f32 * ALTURA_DA_LINHA);
+                    // Primeiro canal depois do título da seção.
+                    if let Some(Item::Canal(i)) = itens.get(posicao + 1) {
+                        app.foco = *i;
+                    }
                     ui.ctx().request_repaint();
                 }
             }
@@ -186,6 +243,10 @@ fn lista(app: &mut App, ui_pai: &mut egui::Ui) {
             if let Some(y) = pular_para {
                 rolagem = rolagem.vertical_scroll_offset(y);
             }
+            // show_rows soma o espaçamento entre itens à altura da linha: com o
+            // espaçamento padrão, o pulo para uma seção caía tanto mais longe
+            // quanto mais abaixo ela estava (as depois de Notícias, fora da tela).
+            ui.spacing_mut().item_spacing.y = 0.0;
             rolagem.show_rows(ui, ALTURA_DA_LINHA, itens.len(), |ui, faixa| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for item in &itens[faixa] {
@@ -221,7 +282,7 @@ fn lista(app: &mut App, ui_pai: &mut egui::Ui) {
                 app.foco = indice;
                 app.tocar(indice, 0, true);
             }
-            ui.add_space(6.0);
+            ui.add_space(10.0);
             ui.label(
                 egui::RichText::new("Enter assiste · S favorita · G guia · L esconde a lista")
                     .font(normal(12.5))

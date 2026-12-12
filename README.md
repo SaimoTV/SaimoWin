@@ -305,7 +305,9 @@ Para ver as telas no Mac sem o mpv: `SAIMO_DEMO=1 SAIMO_ABA=ondemand cargo run`.
 A foto de cada tela sai com `SAIMO_FOTO=arquivo.png SAIMO_FOTO_TELA=<tela>`,
 onde a tela é `inicio`, `ondemand`, `filmes`, `explorar`, `eventos`, `radios`,
 `buscar`, `ajustes`, `ficha`, `serie` (com `SAIMO_FOTO_ANTES=10`), `aovivo`,
-`guia` ou `player` (estas três com `SAIMO_DEMO=1`).
+`guia` ou `player` (estas três com `SAIMO_DEMO=1`). `SAIMO_FOTO_TECLAS=Right,Down,...`
+aperta uma tecla por segundo antes da foto; `SAIMO_FOTO_CANAIS=<endereço>` (com `aovivo`) e
+`SAIMO_FOTO_FILMES=<endereço>` (com `buscar`) escolhem a lista só para a foto.
 
 | Peça | O que faz |
 |---|---|
@@ -537,6 +539,18 @@ O Inspetor do Sistema do Kaspersky acusava o Saimo TV por comportamento, não po
 - Arquivos protegidos em `%APPDATA%\SaimoTV` agora são texto (`SAIMO2:` + base64 do ChaCha20-Poly1305), não bytes aleatórios; o formato antigo ainda abre. Conteúdo igual ao do disco não é regravado. Regravar dezenas de arquivos com bytes aleatórios é o padrão de sequestro de arquivos (ransomware).
 - O atualizador não baixa mais um `.exe` para a pasta temporária nem roda em silêncio (`/S`): a versão nova abre no navegador.
 - O definitivo é assinar o `Saimo TV.exe` com certificado de código (`scripts/assinar-windows.ps1`) e enviar o arquivo como falso positivo ao Kaspersky.
+
+## Ao vivo e busca (3.5.13)
+
+- **Categorias dos canais**: a fileira de pílulas ganhou setas ‹ › quando não cabe no painel, e
+  ←/→ do teclado (com a lista aberta) passam de categoria. Escolher uma categoria leva a lista ao
+  começo dela e põe o primeiro canal em foco, então a pílula fica marcada. Antes, as categorias
+  depois de Notícias não davam para alcançar sem roda de mouse, e o pulo caía no lugar errado
+  (`show_rows` somava o espaçamento entre itens à altura da linha). Com a lista aberta, → não
+  troca mais a fonte do canal (isso fica no menu de fontes).
+- **Busca por ator ou diretor**: com quatro letras ou mais e o termo parado meio segundo, a busca
+  procura a pessoa no TMDB (`ficha::pessoas_com_nome`) e mostra a fileira "Com <nome>" só com o
+  que existe no acervo (cruzado pelo id do TMDB, como a página do ator). Igual a Mac e TV Box.
 
 ## Licença
 
