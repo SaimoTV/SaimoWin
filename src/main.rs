@@ -9,6 +9,7 @@
 // Sem console preto atrás da janela quando alguém abre pelo Explorer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod dlna;
 mod acessibilidade;
 mod abertura;
 mod diagnostico;
@@ -295,6 +296,10 @@ enum Recado {
     /// A busca por nome de pessoa: o termo e, de cada pessoa achada, o nome e
     /// os trabalhos dela no TMDB.
     BuscaPessoas(String, Vec<(String, Vec<ficha::Credito>)>),
+    /// As TVs DLNA que responderam na rede.
+    DlnaTvs(Vec<dlna::Aparelho>),
+    /// Resultado de mandar um vídeo para a TV: a TV (se aceitou) e o aviso.
+    DlnaTocou(Option<dlna::Aparelho>, String),
     /// As legendas do OpenSubtitles para o título que está tocando.
     Legendas(String, Vec<legendas::Opcao>),
     /// O arquivo de uma legenda foi baixado (ou não).
@@ -750,6 +755,12 @@ struct App {
     /// Busca por nome de ator/diretor: o termo pedido, quando mudou (espera o
     /// termo parar) e o que veio — cada pessoa com o que ela tem no acervo.
     busca_pessoas_ultima: String,
+    /// Transmitir por DLNA: as TVs achadas (None = ainda procurando), a que está
+    /// tocando o que mandamos e o aviso da última tentativa.
+    pub dlna_tvs: Option<Vec<dlna::Aparelho>>,
+    pub dlna_conectado: Option<dlna::Aparelho>,
+    pub dlna_aviso: Option<String>,
+    dlna_procurado_em: Option<Instant>,
     busca_pessoas_mudou: Option<Instant>,
     pub busca_pessoas_termo: String,
     pub busca_pessoas: Vec<(String, Vec<ficha::Credito>)>,
@@ -1084,6 +1095,10 @@ impl App {
             busca_addons_carregando: false,
             busca_addons_ultima: String::new(),
             busca_pessoas_ultima: String::new(),
+            dlna_tvs: None,
+            dlna_conectado: None,
+            dlna_aviso: None,
+            dlna_procurado_em: None,
             busca_pessoas_mudou: None,
             busca_pessoas_termo: String::new(),
             busca_pessoas: Vec::new(),
@@ -2115,6 +2130,55 @@ impl App {
         });
     }
 
+    /// Procura TVs DLNA (no máximo a cada 20 s; o menu chama ao abrir).
+    pub fn procurar_tvs_dlna(&mut self) {
+        if self.dlna_procurado_em.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
+            return;
+        }
+        self.dlna_procurado_em = Some(Instant::now());
+        if self.dlna_tvs.as_ref().is_none_or(|l| l.is_empty()) {
+            self.dlna_tvs = None;
+        }
+        let emissor = self.emissor.clone();
+        std::thread::spawn(move || {
+            let _ = emissor.send(Recado::DlnaTvs(dlna::procurar(3)));
+        });
+    }
+
+    /// Manda o que está tocando para a TV. Fonte que só abre com cabeçalho do app
+    /// (referer, agente) não vai: a TV não consegue mandar; tenta as outras.
+    pub fn transmitir_dlna(&mut self, tv: dlna::Aparelho) {
+        let (titulo, urls): (String, Vec<String>) = if let Some(v) = self.tocando_vod.as_ref() {
+            let mut urls = v.urls.clone();
+            let n = v.fonte.min(urls.len().saturating_sub(1));
+            urls.rotate_left(n);
+            (v.titulo.clone(), urls)
+        } else if let Some(t) = self.tocando.as_ref() {
+            let Some(canal) = self.canais.get(t.canal) else { return };
+            let mut fontes: Vec<&catalogo::Fonte> = canal.fontes.iter().collect();
+            let n = t.fonte.min(fontes.len().saturating_sub(1));
+            fontes.rotate_left(n);
+            let urls = fontes.into_iter().filter(|f| f.referer.is_none() && f.agente.is_none()).map(|f| f.url.clone()).collect();
+            (canal.nome.clone(), urls)
+        } else {
+            return;
+        };
+        self.dlna_aviso = Some(format!("Abrindo em {}…", tv.nome));
+        let emissor = self.emissor.clone();
+        std::thread::spawn(move || {
+            let ok = urls.iter().take(3).any(|u| dlna::tocar(&tv, u, &titulo));
+            let aviso = if ok { format!("Tocando em {}", tv.nome) } else { format!("{} não aceitou este vídeo. Tente outra fonte.", tv.nome) };
+            let _ = emissor.send(Recado::DlnaTocou(ok.then_some(tv), aviso));
+        });
+    }
+
+    pub fn parar_dlna(&mut self) {
+        if let Some(tv) = self.dlna_conectado.take() {
+            self.dlna_aviso = None;
+            std::thread::spawn(move || dlna::parar(&tv));
+        }
+    }
+
     /// Busca por nome de pessoa (TMDB), como no Mac e na TV Box: só com o termo
     /// parado há meio segundo e com quatro letras ou mais; o cruzamento com o
     /// acervo é feito quando a resposta chega.
@@ -3144,6 +3208,13 @@ impl App {
                 Recado::DescobertaAddons(filas) => {
                     self.descoberta_addons = filas;
                     self.carregando_vod = false;
+                }
+                Recado::DlnaTvs(tvs) => self.dlna_tvs = Some(tvs),
+                Recado::DlnaTocou(tv, aviso) => {
+                    if tv.is_some() {
+                        self.dlna_conectado = tv;
+                    }
+                    self.dlna_aviso = Some(aviso);
                 }
                 Recado::BuscaPessoas(consulta, pessoas) => {
                     if consulta == self.busca_vod.trim() {
@@ -5256,6 +5327,9 @@ fn foto_de_teste(app: &mut App, ctx: &egui::Context) {
             }
             "player" => {
                 // Só a cara do player, sem vídeo: um episódio de mentira.
+                app.boas_vindas = false;
+                app.conta.aberta = false;
+                app.aba = Aba::Canais;
                 app.lista_aberta = false;
                 app.tocando_vod = Some(TocandoVod {
                     titulo: "Ted Lasso · T1 E2".into(),

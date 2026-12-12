@@ -907,6 +907,7 @@ fn comuns(app: &mut App, ui: &mut egui::Ui) {
         if botao_redondo(ui, Icone::Janela, 46.0, "Janelinha por cima de tudo (P)", app.pip).clicked() {
             app.alternar_janelinha(ui.ctx());
         }
+        menu_de_tvs(app, ui);
         if botao_redondo(ui, Icone::Teclado, 46.0, "Atalhos do teclado (H)", false).clicked() {
             app.ajuda_aberta = true;
         }
@@ -1299,6 +1300,55 @@ fn menu_de_faixas(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
+/// Transmitir para uma TV da rede por DLNA (Samsung, LG, Sony...). A TV busca o
+/// vídeo direto da fonte.
+fn menu_de_tvs(app: &mut App, ui: &mut egui::Ui) {
+    let resposta = botao_redondo(ui, Icone::Cast, 46.0, "Transmitir para uma TV da rede (DLNA)", app.dlna_conectado.is_some());
+    if resposta.clicked() {
+        app.procurar_tvs_dlna();
+    }
+    egui::Popup::from_toggle_button_response(&resposta)
+        .align(egui::RectAlign::TOP_START)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(260.0);
+            ui.label(egui::RichText::new("TRANSMITIR PARA A TV (DLNA)").font(forte(12.0)).color(acento()).extra_letter_spacing(1.0));
+            if let Some(tv) = app.dlna_conectado.clone() {
+                if ui.button(format!("Parar em {}", tv.nome)).clicked() {
+                    app.parar_dlna();
+                }
+                ui.separator();
+            }
+            match app.dlna_tvs.clone() {
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Procurando TVs na rede…");
+                    });
+                    ui.ctx().request_repaint_after(Duration::from_millis(300));
+                }
+                Some(tvs) if tvs.is_empty() => {
+                    ui.label(egui::RichText::new("Nenhuma TV DLNA respondeu nesta rede.").color(SECUNDARIO));
+                    if ui.button("Procurar de novo").clicked() {
+                        app.procurar_tvs_dlna();
+                    }
+                }
+                Some(tvs) => {
+                    for tv in tvs {
+                        let marcada = app.dlna_conectado.as_ref().is_some_and(|c| c.id == tv.id);
+                        if ui.selectable_label(marcada, tv.rotulo()).clicked() {
+                            app.transmitir_dlna(tv);
+                        }
+                    }
+                }
+            }
+            if let Some(aviso) = &app.dlna_aviso {
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(aviso).font(normal(13.0)).color(SECUNDARIO));
+            }
+        });
+}
+
 fn menu_de_fontes(app: &mut App, ui: &mut egui::Ui) {
     let total = if let Some(t) = app.tocando.as_ref() {
         app.canais.get(t.canal).map(|c| c.fontes.len()).unwrap_or(0)
@@ -1309,7 +1359,7 @@ fn menu_de_fontes(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let atual = app.tocando.as_ref().map(|t| t.fonte).or_else(|| app.tocando_vod.as_ref().map(|f| f.fonte)).unwrap_or(0);
-    let resposta = botao_redondo(ui, Icone::Trocar, 46.0, "Escolher a fonte (seta direita passa para a próxima)", false);
+    let resposta = botao_redondo(ui, Icone::Trocar, 46.0, "Escolher a fonte", false);
     egui::Popup::from_toggle_button_response(&resposta)
         .align(egui::RectAlign::TOP_START)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)

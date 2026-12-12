@@ -552,6 +552,15 @@ O Inspetor do Sistema do Kaspersky acusava o Saimo TV por comportamento, não po
   procura a pessoa no TMDB (`ficha::pessoas_com_nome`) e mostra a fileira "Com <nome>" só com o
   que existe no acervo (cruzado pelo id do TMDB, como a página do ator). Igual a Mac e TV Box.
 
+## Transmitir para TV por DLNA (3.5.13)
+
+Botão de transmitir (ícone de cast) nos controles do ao vivo e dos filmes/séries: procura TVs DLNA/UPnP
+da rede (Samsung, LG, Sony, Philips, TCL, Xbox, Kodi...) por SSDP e manda o que está tocando com
+SetAVTransportURI + Play (`src/dlna.rs`, sem biblioteca). A TV busca o vídeo direto da fonte. Fonte que
+exige referer/agente não vai (a TV não manda cabeçalho); tenta as outras do canal. TVs antigas que
+respondem com corpo vazio ganham até três tentativas. Teste na rede: `cargo test acha_tv -- --ignored --nocapture`
+(só procura, não toca nada). Mesmo protocolo no Mac (`Dlna.swift`) e no celular (`Dlna.kt`).
+
 ## Licença
 
 Código aberto sob a licença MIT (arquivo `LICENSE`). Bibliotecas de terceiros seguem as licenças delas.
