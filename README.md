@@ -614,3 +614,11 @@ No On Demand e nas páginas de Filmes e Séries, uma barra no alto à direita tr
 ## Coleções no On Demand (3.5.11)
 
 Terceira régua de filtros da grade: **coleções** em grupos, franquias (Marvel, DC, Star Wars...), estúdios e canais (Pixar, Netflix, HBO...) e temas (super-heróis, fatos reais...). Dados do `colecoes.txt` do catálogo (gerar_colecoes.py, do TMDB), lidos em `src/colecoes_vod.rs` (com teste); filtro em `App::passa_filtros` (`filtro_colecao`), régua em `src/tela/grade.rs`.
+
+## Canais de addon (`src/addons_canais.rs`)
+Addon Stremio com catálogo de canais (tipo que não é filme nem série: `tv`, `channel`, `events`...), como o
+Fenix TV, entra no Ao vivo na seção com o nome do addon (`Fenix TV`, `Fenix TV · Eventos Ao Vivo`), até 10
+páginas de 100 por catálogo, de novo ao mudar os addons ligados e a cada 20 min. O canal guarda
+`stremio-canal:<addon>/<tipo>/<id>`; `App::tocar` pede o vídeo ao addon em segundo plano
+(`Recado::CanalDeAddonPronto`) e toca o primeiro link direto (link externo e torrent ficam fora).
+Teste com rede: `SAIMO_ADDON_TESTE=<manifest.json> cargo test addons_canais -- --ignored --nocapture`.

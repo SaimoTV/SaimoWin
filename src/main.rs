@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod dlna;
+mod addons_canais;
 mod acessibilidade;
 mod abertura;
 mod diagnostico;
@@ -261,6 +262,10 @@ mod gl_software {
 /// Recados que chegam das threads de fundo.
 enum Recado {
     Catalogo(Vec<Canal>),
+    /// Canais dos addons de TV (catálogos que não são filme nem série).
+    CanaisDeAddon(Vec<Canal>),
+    /// O addon respondeu com o vídeo do canal pedido (endereço stremio-canal:...).
+    CanalDeAddonPronto(String),
     Restritos(Vec<Canal>),
     /// O resultado do teste dos endereços da janela de listas (true = abriu).
     ListasTestadas(Vec<(listas::Lista, bool)>),
@@ -745,6 +750,12 @@ struct App {
     pub minhas_dialogo: Option<minhas_listas_tela::Dialogo>,
     pub minhas_meta: Vec<minhas_listas::Lista>,
     minhas: Vec<Canal>,
+    do_addon: Vec<Canal>,
+    /// Quais addons (e quando) deram a lista de canais acima: muda ao ligar/desligar addon.
+    addon_canais_chave: String,
+    addon_canais_em: Instant,
+    /// Sintonia esperando o addon responder: (endereço, canal, fonte, nova).
+    addon_pendente: Option<(String, usize, usize, bool)>,
     pub minhas_ocupadas: Vec<String>,
     pub minhas_adicionando: bool,
     /// Quando o estado foi publicado para os celulares pela última vez.
@@ -1095,6 +1106,10 @@ impl App {
             minhas_dialogo: None,
             minhas_meta: minhas_listas::listar(),
             minhas: minhas_listas::canais_ativos(),
+            do_addon: Vec::new(),
+            addon_canais_chave: String::new(),
+            addon_canais_em: Instant::now(),
+            addon_pendente: None,
             minhas_ocupadas: Vec::new(),
             minhas_adicionando: false,
             connect_publicado: Instant::now(),
@@ -1191,6 +1206,18 @@ impl App {
         for c in &self.minhas {
             if self.liberado || c.secao() != "Adulto" {
                 lista.push(c.clone());
+            }
+        }
+        // Canais dos addons de TV; nome repetido ganha o nome do addon.
+        if !self.do_addon.is_empty() {
+            let mut usados: std::collections::HashSet<String> = lista.iter().map(|c| c.nome.clone()).collect();
+            for c in &self.do_addon {
+                let mut c = c.clone();
+                if usados.contains(&c.nome) {
+                    c.nome = format!("{} ({})", c.nome, c.secao());
+                }
+                usados.insert(c.nome.clone());
+                lista.push(c);
             }
         }
         catalogo::ordenar(&mut lista, &self.favoritos);
@@ -2272,6 +2299,16 @@ impl App {
     }
 
     fn cuidar_dos_addons(&mut self) {
+        // Canais dos addons de TV: ao mudar os addons ligados e a cada 20 min.
+        let chave: String = addons::ativos().iter().map(|a| format!("{}|{};", a.manifest.id, a.transport_url)).collect();
+        if chave != self.addon_canais_chave || self.addon_canais_em.elapsed() > Duration::from_secs(20 * 60) {
+            self.addon_canais_chave = chave;
+            self.addon_canais_em = Instant::now();
+            let emissor = self.emissor.clone();
+            std::thread::spawn(move || {
+                let _ = emissor.send(Recado::CanaisDeAddon(addons_canais::canais()));
+            });
+        }
         if addons::tem_ativo() && !self.descoberta_pedida {
             self.atualizar_descoberta_addons();
         }
@@ -2854,6 +2891,32 @@ impl App {
             self.tocando = None;
             return;
         };
+        // Canal de addon: o vídeo é pedido ao addon agora (o link vence rápido).
+        let mut f = f.clone();
+        if addons_canais::eh_canal(&f.url) {
+            match addons_canais::resolvidas(&f.url) {
+                Some(prontas) => match prontas.into_iter().next() {
+                    Some(v) => f = v,
+                    None => {
+                        self.aviso = Some((format!("{}: o addon não tem vídeo agora", c.nome), Instant::now()));
+                        self.tocando = None;
+                        return;
+                    }
+                },
+                None => {
+                    let url = f.url.clone();
+                    self.aviso = Some((format!("{}: carregando…", c.nome), Instant::now()));
+                    self.addon_pendente = Some((url.clone(), canal, fonte, nova));
+                    let emissor = self.emissor.clone();
+                    std::thread::spawn(move || {
+                        addons_canais::resolver(&url);
+                        let _ = emissor.send(Recado::CanalDeAddonPronto(url));
+                    });
+                    return;
+                }
+            }
+        }
+        let f = &f;
         mpv.tocar_ao_vivo(&f.url, f.referer.as_deref(), f.agente.as_deref());
         mpv.pausa(false);
         self.pausado = false;
@@ -3243,6 +3306,19 @@ impl App {
                     if self.serie_aberta.as_ref().map(|s| s.titulo == serie).unwrap_or(false) {
                         self.episodios = lista;
                         self.carregando_vod = false;
+                    }
+                }
+                Recado::CanaisDeAddon(l) => {
+                    self.do_addon = l;
+                    self.reordenar();
+                }
+                Recado::CanalDeAddonPronto(url) => {
+                    if let Some((u, canal, fonte, nova)) = self.addon_pendente.take() {
+                        if u == url {
+                            self.tocar(canal, fonte, nova);
+                        } else {
+                            self.addon_pendente = Some((u, canal, fonte, nova));
+                        }
                     }
                 }
                 Recado::AddonAdicionado(res) => {
