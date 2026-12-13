@@ -298,6 +298,8 @@ enum Recado {
     BuscaPessoas(String, Vec<(String, Vec<ficha::Credito>)>),
     /// As TVs DLNA que responderam na rede.
     DlnaTvs(Vec<dlna::Aparelho>),
+    /// O catálogo do add-on escolhido em Origem: o id e as obras.
+    ObrasDaOrigem(String, Vec<addons_tela::ObraAddon>),
     /// Resultado de mandar um vídeo para a TV: a TV (se aceitou) e o aviso.
     DlnaTocou(Option<dlna::Aparelho>, String),
     /// As legendas do OpenSubtitles para o título que está tocando.
@@ -694,6 +696,13 @@ struct App {
     /// Franquias, estúdios e canais, temas (colecoes.txt) e a escolhida na grade.
     pub franquias: colecoes_vod::ColecoesVod,
     pub filtro_colecao: Option<String>,
+    /// Origem: None (tudo), "saimo", "lista:<id>" ou "addon:<endereço do manifesto>".
+    pub filtro_origem: Option<String>,
+    /// O catálogo do add-on escolhido em Origem (chega pela rede).
+    pub obras_da_origem: Vec<addons_tela::ObraAddon>,
+    /// As opções de Origem, relidas no máximo a cada 2 s (a lista de listas
+    /// mora em disco e o menu é desenhado a cada quadro).
+    opcoes_origem: std::cell::RefCell<Option<(Instant, Vec<(String, String)>)>>,
     /// As minisséries em pé da RedeFlix (novelinhas.txt).
     pub novelinhas: novelinhas::Novelinhas,
     /// A novelinha tocando agora: (id, episódio em que começou).
@@ -1059,6 +1068,9 @@ impl App {
             categorias: categorias_vod::CategoriasVod::default(),
             franquias: colecoes_vod::ColecoesVod::default(),
             filtro_colecao: None,
+            filtro_origem: None,
+            obras_da_origem: Vec::new(),
+            opcoes_origem: std::cell::RefCell::new(None),
             novelinhas: novelinhas::Novelinhas::default(),
             novelinha_tocando: None,
             heroi: None,
@@ -2179,6 +2191,52 @@ impl App {
         }
     }
 
+    /// As origens que a pessoa pode escolher: Saimo (se ligado), cada lista dela
+    /// com filmes/séries e cada add-on ativo. Vazio sem lista nem add-on.
+    pub fn opcoes_de_origem(&self) -> Vec<(String, String)> {
+        if let Some((quando, opcoes)) = self.opcoes_origem.borrow().as_ref() {
+            if quando.elapsed() < Duration::from_secs(2) {
+                return opcoes.clone();
+            }
+        }
+        let opcoes = self.opcoes_de_origem_lidas();
+        *self.opcoes_origem.borrow_mut() = Some((Instant::now(), opcoes.clone()));
+        opcoes
+    }
+
+    fn opcoes_de_origem_lidas(&self) -> Vec<(String, String)> {
+        let listas: Vec<_> = minhas_listas::listar().into_iter().filter(|l| l.ativa && (l.filmes > 0 || l.series > 0)).collect();
+        let ativos = addons::ativos();
+        if listas.is_empty() && ativos.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if listas::filmes().is_some() {
+            out.push(("saimo".to_string(), "Saimo".to_string()));
+        }
+        for l in listas {
+            out.push((format!("lista:{}", l.id), l.nome.clone()));
+        }
+        for a in ativos {
+            out.push((format!("addon:{}", addons_tela::id_do_addon(&a)), a.manifest.name.clone()));
+        }
+        out
+    }
+
+    /// Escolhe a origem; um add-on pede o catálogo dele.
+    pub fn escolher_origem(&mut self, origem: Option<String>) {
+        self.filtro_origem = origem.clone();
+        self.obras_da_origem.clear();
+        self.foco_vod = 0;
+        if let Some(id) = origem.and_then(|o| o.strip_prefix("addon:").map(str::to_string)) {
+            let emissor = self.emissor.clone();
+            std::thread::spawn(move || {
+                let obras = addons_tela::obras_do_addon(&id, None);
+                let _ = emissor.send(Recado::ObrasDaOrigem(format!("addon:{id}"), obras));
+            });
+        }
+    }
+
     /// Busca por nome de pessoa (TMDB), como no Mac e na TV Box: só com o termo
     /// parado há meio segundo e com quatro letras ou mais; o cruzamento com o
     /// acervo é feito quando a resposta chega.
@@ -3210,6 +3268,11 @@ impl App {
                     self.carregando_vod = false;
                 }
                 Recado::DlnaTvs(tvs) => self.dlna_tvs = Some(tvs),
+                Recado::ObrasDaOrigem(id, obras) => {
+                    if self.filtro_origem.as_deref() == Some(id.as_str()) {
+                        self.obras_da_origem = obras;
+                    }
+                }
                 Recado::DlnaTocou(tv, aviso) => {
                     if tv.is_some() {
                         self.dlna_conectado = tv;
@@ -3795,6 +3858,8 @@ impl App {
         self.filtro_idade.hash(&mut h);
         self.filtro_nota.hash(&mut h);
         self.filtro_colecao.hash(&mut h);
+        self.filtro_origem.hash(&mut h);
+        self.obras_da_origem.len().hash(&mut h);
         self.filtro_vistos.hash(&mut h);
         if self.filtro_vistos != 0 { progresso::versao().hash(&mut h); }
         self.info.vazio().hash(&mut h);
@@ -3806,6 +3871,18 @@ impl App {
     fn montar_itens(&self) -> Vec<ItemNaTela> {
         let busca = catalogo::chave_de_ordem(self.busca_vod.trim());
         let serie = matches!(self.aba, Aba::Series | Aba::Animes | Aba::Doramas);
+
+        // Origem = um add-on: a grade é o catálogo dele ("addon" na letra
+        // avisa o `abrir_item` que o título abre pela ficha do add-on).
+        if self.filtro_origem.as_deref().is_some_and(|o| o.starts_with("addon:")) {
+            return self
+                .obras_da_origem
+                .iter()
+                .filter(|o| o.serie == serie)
+                .filter(|o| busca.is_empty() || catalogo::chave_de_ordem(&o.titulo).contains(&busca))
+                .map(|o| ItemNaTela { titulo: o.titulo.clone(), detalhe: o.detalhe.clone(), serie: o.serie, letra: "addon".into() })
+                .collect();
+        }
 
         // Coleções e 18+ já estão inteiros na memória; o resto vem do índice.
         if matches!(self.aba, Aba::Animes | Aba::Doramas) {
@@ -3846,6 +3923,7 @@ impl App {
             .filter(|a| busca.is_empty() || catalogo::chave_de_ordem(&a.titulo).contains(&busca))
             .filter(|a| self.generos.tem(&a.titulo, a.serie, &self.genero))
             .filter(|a| self.passa_filtros(&a.titulo, a.serie, &a.ano))
+            .filter(|a| self.filtro_origem.as_ref().is_none_or(|o| &a.origem == o))
             .map(|a| ItemNaTela {
                 titulo: a.titulo.clone(),
                 detalhe: a.ano.clone(),
@@ -3925,6 +4003,12 @@ impl App {
     /// Abre um título da grade: a letra dele pode ainda não ter chegado, e aí
     /// a abertura fica esperando o recado com a lista.
     pub fn abrir_item(&mut self, item: ItemNaTela) {
+        if item.letra == "addon" {
+            if let Some(obra) = self.obras_da_origem.iter().find(|o| o.titulo == item.titulo && o.serie == item.serie).cloned() {
+                self.abrir_obra_addon(obra);
+            }
+            return;
+        }
         // Letra igual com a lista vazia (a tela inicial a esvazia ao trocar de
         // aba) também precisa pedir de novo: senão o título fica esperando uma
         // lista que nunca chega e o "Assistir" de um destaque não faz nada.
@@ -5247,12 +5331,31 @@ fn foto_de_teste(app: &mut App, ctx: &egui::Context) {
             APERTADAS.store(feitas + 1, std::sync::atomic::Ordering::SeqCst);
         }
     }
+    // SAIMO_FOTO_ORIGEM=saimo|lista:<id>|addon:<manifesto>: o filtro Origem, logo depois da tela.
+    static ORIGEM_POSTA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Ok(o) = std::env::var("SAIMO_FOTO_ORIGEM") {
+        let antes: u64 = std::env::var("SAIMO_FOTO_ANTES").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+        if inicio.elapsed() > Duration::from_secs(antes + 2) && !ORIGEM_POSTA.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            app.escolher_origem(Some(o));
+        }
+    }
     static ESCOLHIDA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let antes = std::env::var("SAIMO_FOTO_ANTES").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
     if inicio.elapsed() > Duration::from_secs(antes) && !ESCOLHIDA.swap(true, std::sync::atomic::Ordering::SeqCst) {
         if std::env::var("SAIMO_FOTO_SEM_LISTAS").is_ok() {
             // Só para fotografar o estado vazio: desliga as duas listas.
             app.aplicar_listas(vec![(listas::Lista::Canais, None), (listas::Lista::Filmes, None)]);
+        }
+        // SAIMO_FOTO_LISTA=<link>: adiciona uma lista de teste antes da foto.
+        if let Ok(link) = std::env::var("SAIMO_FOTO_LISTA") {
+            if let Err(e) = app.minhas_adicionar(&link, "Lista de teste") {
+                eprintln!("lista de teste: {e:?}");
+            }
+        }
+        // SAIMO_FOTO_LIMPO: sem boas-vindas nem caixa da conta por cima.
+        if std::env::var("SAIMO_FOTO_LIMPO").is_ok() {
+            app.boas_vindas = false;
+            app.conta.aberta = false;
         }
         match std::env::var("SAIMO_FOTO_TELA").unwrap_or_default().as_str() {
             "inicio" => app.abrir_secao(Aba::Inicio),

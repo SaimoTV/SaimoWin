@@ -162,6 +162,18 @@ pub fn grade_tela(app: &mut App, ui: &mut egui::Ui) {
                                 mudou = true;
                             }
                         }
+                        // Origem: Saimo, cada lista da pessoa, cada add-on.
+                        let opcoes = app.opcoes_de_origem();
+                        if !opcoes.is_empty() {
+                            ui.add_space(12.0);
+                            for (id, nome) in opcoes {
+                                let ativo = app.filtro_origem.as_deref() == Some(id.as_str());
+                                if pilula(ui, None, &nome, ativo, 34.0).on_hover_text("Origem: o que você colocou").clicked() {
+                                    app.escolher_origem(if ativo { None } else { Some(id) });
+                                    mudou = true;
+                                }
+                            }
+                        }
                         ui.add_space(12.0);
                         for (rotulo, valor) in [("Já assisti", 1u8), ("Não assisti", 2)] {
                             let ativo = app.filtro_vistos == valor;

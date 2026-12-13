@@ -561,6 +561,15 @@ exige referer/agente não vai (a TV não manda cabeçalho); tenta as outras do c
 respondem com corpo vazio ganham até três tentativas. Teste na rede: `cargo test acha_tv -- --ignored --nocapture`
 (só procura, não toca nada). Mesmo protocolo no Mac (`Dlna.swift`) e no celular (`Dlna.kt`).
 
+## Filtro Origem (3.5.13)
+
+**Origem** no alto do On Demand/Filmes/Séries (menu) e na grade (pílulas): Tudo, Saimo, cada lista da
+pessoa com filmes/séries e cada add-on ativo. Cada título do índice guarda a origem (`vod::Achado.origem`,
+"saimo" ou "lista:<id>"); add-on põe na grade o catálogo dele (`addons_tela::obras_do_addon`, até 12
+catálogos × 100), e o título abre pela ficha do add-on. As opções são relidas no máximo a cada 2 s.
+Os menus usam "⏷" (a fonte de símbolos do egui tem; o "▾" virava quadrado sem a Segoe UI).
+Testes de tela: `SAIMO_FOTO_LIMPO`, `SAIMO_FOTO_LISTA=<link>`, `SAIMO_FOTO_ORIGEM=<origem>`.
+
 ## Licença
 
 Código aberto sob a licença MIT (arquivo `LICENSE`). Bibliotecas de terceiros seguem as licenças delas.

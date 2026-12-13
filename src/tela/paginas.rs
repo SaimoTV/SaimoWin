@@ -1717,13 +1717,13 @@ fn filtros_no_alto(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let rotulo = |s: &str| egui::RichText::new(s).font(super::normal(15.0));
                     if app.aba == Aba::OnDemand {
-                        ui.menu_button(rotulo("Tipo ▾"), |ui| {
+                        ui.menu_button(rotulo("Tipo ⏷"), |ui| {
                             if ui.button("Filmes").clicked() { abrir = Some(Aba::Filmes); ui.close(); }
                             if ui.button("Séries").clicked() { abrir = Some(Aba::Series); ui.close(); }
                         });
                     }
                     if !app.generos.todos.is_empty() {
-                        let titulo = if app.genero.is_empty() { "Gênero ▾".to_string() } else { format!("{} ▾", app.genero) };
+                        let titulo = if app.genero.is_empty() { "Gênero ⏷".to_string() } else { format!("{} ⏷", app.genero) };
                         ui.menu_button(rotulo(&titulo), |ui| {
                             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                                 if ui.selectable_label(app.genero.is_empty(), "Todos").clicked() { app.genero.clear(); abrir = Some(padrao); ui.close(); }
@@ -1736,7 +1736,7 @@ fn filtros_no_alto(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                     if !app.franquias.vazio() {
                         let titulo = app.filtro_colecao.as_deref()
                             .and_then(|id| app.franquias.filtros.iter().find(|f| f.id == id).map(|f| f.rotulo.clone()))
-                            .map(|r| format!("{r} ▾")).unwrap_or_else(|| "Coleção ▾".into());
+                            .map(|r| format!("{r} ⏷")).unwrap_or_else(|| "Coleção ⏷".into());
                         ui.menu_button(rotulo(&titulo), |ui| {
                             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                                 if ui.selectable_label(app.filtro_colecao.is_none(), "Todas").clicked() { app.filtro_colecao = None; abrir = Some(padrao); ui.close(); }
@@ -1752,22 +1752,36 @@ fn filtros_no_alto(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                             });
                         });
                     }
+                    // Origem: o que a própria pessoa colocou (listas e add-ons).
+                    let opcoes = app.opcoes_de_origem();
+                    if !opcoes.is_empty() {
+                        let titulo = app.filtro_origem.as_ref()
+                            .and_then(|o| opcoes.iter().find(|(id, _)| id == o).map(|(_, n)| format!("{n} ⏷")))
+                            .unwrap_or_else(|| "Origem ⏷".into());
+                        ui.menu_button(rotulo(&titulo), |ui| {
+                            if ui.selectable_label(app.filtro_origem.is_none(), "Tudo").clicked() { app.escolher_origem(None); abrir = Some(padrao); ui.close(); }
+                            for (id, nome) in &opcoes {
+                                let ativo = app.filtro_origem.as_deref() == Some(id.as_str());
+                                if ui.selectable_label(ativo, nome).clicked() { app.escolher_origem(Some(id.clone())); abrir = Some(padrao); ui.close(); }
+                            }
+                        });
+                    }
                     if !app.info.vazio() {
-                        let titulo = if app.filtro_anos.is_some() { format!("{} ▾", app.rotulo_anos) } else { "Ano ▾".into() };
+                        let titulo = if app.filtro_anos.is_some() { format!("{} ⏷", app.rotulo_anos) } else { "Ano ⏷".into() };
                         ui.menu_button(rotulo(&titulo), |ui| {
                             if ui.selectable_label(app.filtro_anos.is_none(), "Todos").clicked() { app.filtro_anos = None; abrir = Some(padrao); ui.close(); }
                             for (r, faixa) in super::grade::faixas_de_ano() {
                                 if ui.selectable_label(app.filtro_anos == Some(faixa), &r).clicked() { app.filtro_anos = Some(faixa); app.rotulo_anos = r; abrir = Some(padrao); ui.close(); }
                             }
                         });
-                        let titulo = match app.filtro_idade { None => "Idade ▾".to_string(), Some(0) => "Livre ▾".into(), Some(i) => format!("Até {i} ▾") };
+                        let titulo = match app.filtro_idade { None => "Idade ⏷".to_string(), Some(0) => "Livre ⏷".into(), Some(i) => format!("Até {i} ⏷") };
                         ui.menu_button(rotulo(&titulo), |ui| {
                             if ui.selectable_label(app.filtro_idade.is_none(), "Todas").clicked() { app.filtro_idade = None; abrir = Some(padrao); ui.close(); }
                             for (r, i) in [("Livre", 0i8), ("Até 10", 10), ("Até 12", 12), ("Até 14", 14), ("Até 16", 16)] {
                                 if ui.selectable_label(app.filtro_idade == Some(i), r).clicked() { app.filtro_idade = Some(i); abrir = Some(padrao); ui.close(); }
                             }
                         });
-                        let titulo = if app.filtro_nota == 0 { "Nota ▾".to_string() } else { format!("{}+ ▾", app.filtro_nota) };
+                        let titulo = if app.filtro_nota == 0 { "Nota ⏷".to_string() } else { format!("{}+ ⏷", app.filtro_nota) };
                         ui.menu_button(rotulo(&titulo), |ui| {
                             for n in [0u8, 6, 7, 8] {
                                 let r = if n == 0 { "Qualquer".to_string() } else { format!("{n} ou mais") };
@@ -1775,13 +1789,13 @@ fn filtros_no_alto(app: &mut App, ui: &mut egui::Ui, area: Rect) {
                             }
                         });
                     }
-                    let titulo = match app.filtro_vistos { 1 => "Já assisti ▾", 2 => "Não assisti ▾", _ => "Assistidos ▾" };
+                    let titulo = match app.filtro_vistos { 1 => "Já assisti ⏷", 2 => "Não assisti ⏷", _ => "Assistidos ⏷" };
                     ui.menu_button(rotulo(titulo), |ui| {
                         for (r, v) in [("Todos", 0u8), ("Já assisti", 1), ("Não assisti", 2)] {
                             if ui.selectable_label(app.filtro_vistos == v, r).clicked() { app.filtro_vistos = v; abrir = Some(padrao); ui.close(); }
                         }
                     });
-                    ui.menu_button(rotulo("Ordem ▾"), |ui| {
+                    ui.menu_button(rotulo("Ordem ⏷"), |ui| {
                         if ui.button("Mais novos").clicked() { app.ordem_az = false; app.ordem_extra = None; abrir = Some(padrao); ui.close(); }
                         if ui.button("A a Z").clicked() { app.ordem_az = true; app.ordem_extra = None; abrir = Some(padrao); ui.close(); }
                         if !app.info.vazio() {

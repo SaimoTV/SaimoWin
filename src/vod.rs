@@ -457,15 +457,27 @@ pub struct Achado {
     pub serie: bool,
     pub letra: String,
     pub ano: String,
+    /// "saimo" (acervo publicado) ou "lista:<id>" (acervo de uma lista da pessoa).
+    pub origem: String,
 }
 
 /// O acervo inteiro só com nome, tipo e letra (uns 800 KB para trinta mil
 /// títulos): dá para procurar em tudo sem baixar tudo.
 fn busca_bruto() -> Vec<Achado> {
-    origens()
+    // Cada título com a origem dele: o filtro Origem separa o acervo do Saimo
+    // do de cada lista que a pessoa colocou.
+    let mut todas: Vec<(String, Option<std::path::PathBuf>)> = vec![("saimo".into(), None)];
+    todas.extend(crate::minhas_listas::acervos_ativos().into_iter().map(|(id, p)| (format!("lista:{id}"), Some(p))));
+    todas
         .into_iter()
-        .filter_map(|origem| arquivo_de(origem.as_deref(), "busca.txt"))
-        .flat_map(|texto| busca_do_texto(&texto))
+        .filter_map(|(marca, origem)| arquivo_de(origem.as_deref(), "busca.txt").map(|t| (marca, t)))
+        .flat_map(|(marca, texto)| {
+            let mut achados = busca_do_texto(&texto);
+            for a in &mut achados {
+                a.origem = marca.clone();
+            }
+            achados
+        })
         .collect()
 }
 
@@ -482,6 +494,7 @@ fn busca_do_texto(texto: &str) -> Vec<Achado> {
                 serie: campos[1] == "s",
                 letra: campos[2].to_string(),
                 ano: campos.get(3).copied().unwrap_or("").to_string(),
+                origem: "saimo".into(),
             })
         })
         .collect()

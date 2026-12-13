@@ -220,6 +220,37 @@ pub fn montar_descoberta() -> Vec<FilaDescoberta> {
     filas
 }
 
+/// O id de um add-on instalado para o filtro Origem (o endereço do manifesto).
+pub fn id_do_addon(a: &addons::AddonInstalado) -> String {
+    a.transport_url.clone()
+}
+
+/// Tudo que os catálogos de um add-on mostram (filtro Origem = esse add-on):
+/// filmes, séries ou os dois, até 12 catálogos de 100 títulos, sem repetir.
+pub fn obras_do_addon(id: &str, serie: Option<bool>) -> Vec<ObraAddon> {
+    let Some(addon) = addons::ativos().into_iter().find(|a| id_do_addon(a) == id) else { return Vec::new() };
+    let mut saida = Vec::new();
+    let mut vistos = std::collections::HashSet::new();
+    let catalogos: Vec<_> = addon
+        .manifest
+        .catalogs
+        .iter()
+        .filter(|c| !c.extra.iter().any(|e| e.is_required))
+        .filter(|c| match serie { Some(true) => c.tipo == "series", Some(false) => c.tipo == "movie", None => true })
+        .take(12)
+        .cloned()
+        .collect();
+    for cat in catalogos {
+        for meta in addons::buscar_catalogo(&addon, &cat, None).into_iter().take(100) {
+            let obra = obra_de_meta_preview(meta);
+            if vistos.insert((obra.titulo.to_lowercase(), obra.serie)) {
+                saida.push(obra);
+            }
+        }
+    }
+    saida
+}
+
 pub fn buscar_obras(termo: &str) -> Vec<ObraAddon> {
     let mut saida = Vec::new();
     let mut vistos = std::collections::HashSet::new();
