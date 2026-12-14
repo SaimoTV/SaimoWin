@@ -41,6 +41,10 @@ O app não traz endereço de lista nenhum. Na primeira abertura as telas mostram
 Lista desligada: estado vazio e nenhum pedido de rede. No formato do Saimo, O endereço de canais serve `catalogo.txt`, `restritos.txt`, `radios.txt` e
 `guia.txt` (tabelas do guia por canal); o de filmes serve a pasta `vod/`.
 
+## Ao vivo: filtro de lista
+
+- **Filtro de lista no Ao vivo:** escolha todas as listas ou só uma que você colocou (lista principal, "Minhas listas" ou addon de canais). Fica no painel de canais, abaixo da busca.
+
 ## Visual
 
 O mesmo desenho da TV Box, refeito para mouse e teclado (`src/tela/`):

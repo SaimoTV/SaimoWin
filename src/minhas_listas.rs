@@ -813,6 +813,12 @@ pub fn canais_ativos() -> Vec<Canal> {
     tudo
 }
 
+/// Endereços (a primeira fonte) dos canais de uma lista, para o filtro do Ao vivo.
+pub fn fontes_de(id: &str) -> std::collections::HashSet<String> {
+    let _g = TRAVA.lock();
+    para_canais(id, &ler_canais(id)).into_iter().filter_map(|c| c.fontes.into_iter().next().map(|f| f.url)).collect()
+}
+
 /// O id do canal no formato combinado com os outros aplicativos.
 #[allow(dead_code)]
 pub fn id_do_canal(id_da_lista: &str, nome: &str) -> String {

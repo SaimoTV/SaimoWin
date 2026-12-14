@@ -105,6 +105,29 @@ fn lista(app: &mut App, ui_pai: &mut egui::Ui) {
                 }
             }
 
+            let listas = app.opcoes_de_lista();
+            if !listas.is_empty() {
+                ui.add_space(8.0);
+                let atual = listas.iter().find(|(id, _)| *id == app.filtro_lista).map(|(_, n)| n.clone());
+                let mut escolhida = None;
+                egui::ComboBox::from_id_salt("filtro-de-lista")
+                    .width(ui.available_width())
+                    .selected_text(format!("Lista: {}", atual.as_deref().unwrap_or("Todas")))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(atual.is_none(), "Todas as listas").clicked() {
+                            escolhida = Some(String::new());
+                        }
+                        for (id, nome) in &listas {
+                            if ui.selectable_label(*id == app.filtro_lista, nome).clicked() {
+                                escolhida = Some(id.clone());
+                            }
+                        }
+                    });
+                if let Some(id) = escolhida {
+                    app.escolher_lista(id);
+                }
+            }
+
             if app.canais.is_empty() && crate::listas::canais().is_none() {
                 ui.add_space(24.0);
                 let aviso = if super::sem_nenhuma_lista(app) { super::BOAS_VINDAS } else { "Nenhum canal. Informe o endereço da lista de canais em Ajustes > Listas." };

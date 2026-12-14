@@ -15,6 +15,7 @@ mod acessibilidade;
 mod abertura;
 mod diagnostico;
 mod atualizacao;
+mod filtro_lista;
 mod fontes_desativadas;
 mod fonte_preferida;
 mod destaques;
@@ -751,6 +752,9 @@ struct App {
     pub minhas_meta: Vec<minhas_listas::Lista>,
     minhas: Vec<Canal>,
     do_addon: Vec<Canal>,
+    /// Filtro do Ao vivo: a lista escolhida ("" = todas) e de onde vem cada canal.
+    pub filtro_lista: String,
+    origens: Vec<filtro_lista::Origem>,
     /// Quais addons (e quando) deram a lista de canais acima: muda ao ligar/desligar addon.
     addon_canais_chave: String,
     addon_canais_em: Instant,
@@ -1107,6 +1111,8 @@ impl App {
             minhas_meta: minhas_listas::listar(),
             minhas: minhas_listas::canais_ativos(),
             do_addon: Vec::new(),
+            filtro_lista: ler_lista("filtro-de-lista.txt").into_iter().next().unwrap_or_default(),
+            origens: Vec::new(),
             addon_canais_chave: String::new(),
             addon_canais_em: Instant::now(),
             addon_pendente: None,
@@ -1174,9 +1180,11 @@ impl App {
     /// na ordem das seções, filtrada pela busca.
     pub fn visiveis(&self) -> Vec<usize> {
         let busca = catalogo::chave_de_ordem(self.busca.trim());
+        let da_lista = self.origens.iter().find(|o| o.id == self.filtro_lista);
         self.canais
             .iter()
             .enumerate()
+            .filter(|(_, c)| da_lista.is_none_or(|o| o.tem(c)))
             .filter(|(_, c)| {
                 busca.is_empty()
                     || catalogo::chave_de_ordem(&c.nome).contains(&busca)
@@ -1184,6 +1192,19 @@ impl App {
             })
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// As listas que dá para escolher no Ao vivo (vazio quando só há uma).
+    pub fn opcoes_de_lista(&self) -> Vec<(String, String)> {
+        self.origens.iter().map(|o| (o.id.clone(), o.nome.clone())).collect()
+    }
+
+    pub fn escolher_lista(&mut self, id: String) {
+        gravar_lista("filtro-de-lista.txt", std::slice::from_ref(&id));
+        self.filtro_lista = id;
+        if let Some(primeiro) = self.visiveis().first() {
+            self.foco = *primeiro;
+        }
     }
 
     fn reordenar(&mut self) {
@@ -1221,6 +1242,7 @@ impl App {
             }
         }
         catalogo::ordenar(&mut lista, &self.favoritos);
+        self.origens = filtro_lista::origens(&lista, &self.minhas_meta);
         self.canais = lista;
         if let Some(nome) = atual {
             if let Some(novo) = self.canais.iter().position(|c| c.nome == nome) {

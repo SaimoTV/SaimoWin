@@ -68,6 +68,11 @@ fn decodificar(s: &str) -> String {
     String::from_utf8_lossy(&saida).into_owned()
 }
 
+/// O começo do endereço dos canais de um addon.
+pub fn prefixo_de(manifest_id: &str) -> String {
+    format!("{PREFIXO}{}/", codificar(manifest_id))
+}
+
 /// Os canais de todos os addons ligados que têm catálogo de canais. Rede: rodar fora da tela.
 pub fn canais() -> Vec<Canal> {
     canais_de(&addons::ativos())
