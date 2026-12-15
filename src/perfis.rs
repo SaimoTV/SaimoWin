@@ -26,9 +26,9 @@ pub const AVATARES: [&str; 21] = [
 ];
 
 /// Os arquivos que são de cada perfil.
-pub const ARQUIVOS_DO_PERFIL: [&str; 9] = [
+pub const ARQUIVOS_DO_PERFIL: [&str; 10] = [
     "favoritos.txt", "favoritos-vod.txt", "ultimo-canal.txt", "radios-recentes.txt", "progresso.json", "progresso-quando.json", "estatisticas.json",
-    "novos-episodios.json", "remocoes.json",
+    "novos-episodios.json", "remocoes.json", "serie-atual.json",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

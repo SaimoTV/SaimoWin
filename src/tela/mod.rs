@@ -16,6 +16,7 @@ pub mod icones;
 mod aovivo;
 mod apoie;
 mod ficha;
+mod filtros;
 mod grade;
 pub mod janelas;
 mod paginas;
@@ -25,6 +26,7 @@ mod video;
 
 use crate::{Aba, App};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+pub use filtros::{Filtro, Painel};
 pub use icones::Icone;
 pub use paginas::{
     abrir_em_foco_na_fileira, em_fileiras, favoritar_em_foco_na_fileira, ficha_em_foco_na_fileira, seguir_destaque,
@@ -245,6 +247,7 @@ pub fn desenhar(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     }
+    filtros::painel(app, ctx);
     janelas::avisos(app, ctx);
     if app.ajuda_aberta {
         janelas::atalhos(app, ctx);

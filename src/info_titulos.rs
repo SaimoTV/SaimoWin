@@ -11,6 +11,8 @@ pub struct Info {
     /// 0 = Livre, 10 a 18 = idade; -1 = não informada.
     pub idade: i8,
     pub popularidade: u32,
+    /// País de produção (código de duas letras do TMDB); zeros = não informado.
+    pub pais: [u8; 2],
 }
 
 #[derive(Default)]
@@ -60,6 +62,7 @@ pub fn baixar() -> InfoDosTitulos {
             nota: c[3].parse().unwrap_or(0.0),
             idade,
             popularidade: c[5].parse().unwrap_or(0),
+            pais: c.get(6).and_then(|p| <[u8; 2]>::try_from(p.as_bytes()).ok()).unwrap_or_default(),
         });
     }
     InfoDosTitulos { mapa }

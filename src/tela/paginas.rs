@@ -11,6 +11,7 @@
 //! (16:9, canal e rádio com a logo), a categoria (colagem de capas com a cor
 //! dela) e o jogo (escudos, selo e placar).
 
+use super::filtros::Filtro;
 use super::{
     aceso, andamento, branco, degrade3, forte, fundo_com, icones, inicial, moldura_de_foco, normal, pintar_contido,
     pintar_cobrindo, selo_vivo, texto, Icone, acento, APAGADO, ELEVADO, FUNDO, SECUNDARIO, TEXTO,
@@ -37,6 +38,8 @@ pub enum Tipo {
     Largo,
     Secao,
     Evento,
+    /// Os botões da fileira "Filtrar o acervo".
+    Filtro,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +73,8 @@ pub enum Acao {
     FiltroEsporte(Option<String>),
     /// Filtro dos Eventos: campeonato (None = todos).
     FiltroCampeonato(Option<String>),
+    /// Um botão da fileira "Filtrar o acervo": a grade, com o painel aberto.
+    Filtrar(Aba, Option<Filtro>),
 }
 
 #[derive(Clone, Debug)]
@@ -130,7 +135,8 @@ pub struct Fila {
 /// As páginas desenhadas em fileiras (e não em grade).
 pub fn em_fileiras(app: &App) -> bool {
     match app.aba {
-        Aba::Inicio | Aba::OnDemand | Aba::Eventos | Aba::Radios | Aba::Buscar => true,
+        Aba::Inicio | Aba::Eventos | Aba::Radios | Aba::Buscar => true,
+        Aba::OnDemand => !app.explorar,
         Aba::Novelas | Aba::Kids | Aba::Novelinhas => true,
         aba if aba.de_tipo() => !app.explorar,
         _ => false,
@@ -234,7 +240,7 @@ pub(super) fn executar(app: &mut App, acao: Acao) {
             app.abrir_ficha(item.titulo, serie, Destino::Fileira(f, i));
         }
         Acao::ObraAddon(obra) => app.abrir_obra_addon(obra),
-        Acao::Continuar(item) => app.abrir_item(item),
+        Acao::Continuar(item) => app.abrir_continuacao(item),
         Acao::Canal(nome) => {
             if !nome.is_empty() {
                 app.abrir_jogo(&nome)
@@ -250,11 +256,10 @@ pub(super) fn executar(app: &mut App, acao: Acao) {
         Acao::Pagina(aba) => app.abrir_secao(aba),
         Acao::Novelinha(id) => app.tocar_novelinha(&id, 1),
         Acao::Explorar(aba, genero) => {
-            app.abrir_secao(aba);
-            app.explorar = true;
+            app.abrir_grade(aba, None);
             app.genero = genero;
-            app.foco_vod = 0;
         }
+        Acao::Filtrar(aba, filtro) => app.abrir_grade(aba, filtro),
     }
 }
 
@@ -377,8 +382,20 @@ fn continuar(app: &App, filtro: impl Fn(bool) -> bool) -> Option<Fila> {
         app.acervo.iter().map(|a| (a.titulo.as_str(), a)).collect();
     let cartoes: Vec<Cartao> = progresso::pendentes()
         .into_iter()
-        .filter_map(|(rotulo, marca)| {
-            let nome = rotulo.split(" · ").next().unwrap_or(&rotulo).to_string();
+        .filter_map(|p| {
+            let (nome, rotulo) = match progresso::episodio_da_chave(&p.chave) {
+                // Episódio terminado: o cartão é do seguinte.
+                Some((s, t, e)) => (s.to_string(), format!("{s} · T{t} E{}", if p.terminado { e + 1 } else { e })),
+                None => (p.chave.clone(), p.chave.clone()),
+            };
+            let marca = p.marca;
+            let falta = if p.terminado {
+                "próximo episódio".to_string()
+            } else if marca.posicao <= 0.0 {
+                String::new()
+            } else {
+                progresso::falta(&marca)
+            };
             // Visto por último num add-on: volta pelo add-on, mesmo que o
             // título também esteja no acervo.
             let pelo_addon = crate::addons::tem_ativo()
@@ -391,9 +408,23 @@ fn continuar(app: &App, filtro: impl Fn(bool) -> bool) -> Option<Fila> {
                 let item = ItemNaTela { titulo: nome.clone(), detalhe: achado.ano.clone(), serie: achado.serie, letra: achado.letra.clone() };
                 let mut c = Cartao::novo(rotulo.clone(), Imagem::Capa(nome.clone(), achado.serie), Acao::Continuar(item), heroi_titulo(&nome, achado.serie));
                 c.progresso = Some(progresso::fracao(&marca).max(0.02));
-                c.sub = progresso::falta(&marca);
+                c.sub = falta.clone();
                 c.favorito = app.favoritos_vod.contains(&nome);
-                c.remover = Some(rotulo);
+                c.remover = Some(p.chave);
+                return Some(c);
+            }
+            let da_colecao = [Aba::Animes, Aba::Doramas]
+                .iter()
+                .filter_map(|aba| app.colecao(*aba))
+                .flatten()
+                .find(|(s, _)| s.titulo == nome);
+            if let Some((serie, _)) = da_colecao.filter(|_| !pelo_addon && filtro(true)) {
+                let item = ItemNaTela { titulo: nome.clone(), detalhe: serie.ano.clone(), serie: true, letra: String::new() };
+                let mut c = Cartao::novo(rotulo.clone(), Imagem::Capa(nome.clone(), true), Acao::Continuar(item), heroi_titulo(&nome, true));
+                c.progresso = Some(progresso::fracao(&marca).max(0.02));
+                c.sub = falta.clone();
+                c.favorito = app.favoritos_vod.contains(&nome);
+                c.remover = Some(p.chave);
                 return Some(c);
             }
             if crate::addons::tem_ativo() {
@@ -412,9 +443,9 @@ fn continuar(app: &App, filtro: impl Fn(bool) -> bool) -> Option<Fila> {
                         heroi_titulo(&nome, obra.serie),
                     );
                     c.progresso = Some(progresso::fracao(&marca).max(0.02));
-                    c.sub = progresso::falta(&marca);
+                    c.sub = falta.clone();
                     c.favorito = app.favoritos_vod.contains(&nome);
-                    c.remover = Some(rotulo);
+                    c.remover = Some(p.chave);
                     return Some(c);
                 }
             }
@@ -522,7 +553,7 @@ pub(super) fn categoria(aba: Aba) -> (&'static str, char, Color32, Icone, &'stat
     }
 }
 
-fn numero(n: usize) -> String {
+pub(super) fn numero(n: usize) -> String {
     // 30000 vira "30.000", como no Brasil.
     let texto = n.to_string();
     let mut saida = String::new();
@@ -740,8 +771,56 @@ fn ver_todos(aba: Aba, genero: &str) -> Cartao {
     c
 }
 
+/// A fileira "Filtrar o acervo": um botão por filtro, como na TV Box. Cada um
+/// abre a grade (do acervo inteiro no On Demand; do tipo em Filmes e Séries)
+/// já com o painel daquele filtro.
+fn fila_filtros(app: &App) -> Option<Fila> {
+    if !crate::vod::tem_acervo() {
+        return None;
+    }
+    let tudo = app.aba == Aba::OnDemand;
+    let destino = app.aba;
+    let sobre = if tudo {
+        "Gênero, ano, idade, nota, país, coleção: filmes e séries de todo o acervo numa grade só."
+    } else {
+        "Gênero, ano, idade, nota, país e coleção, com o acervo inteiro deste tipo."
+    };
+    let botao = |rotulo: &str, filtro: Option<Filtro>| {
+        let heroi = Heroi::Texto { titulo: rotulo.to_string(), meta: "Filtrar o acervo".into(), sinopse: sobre.into(), fundo_de: None };
+        Cartao::novo(rotulo, Imagem::Nenhuma, Acao::Filtrar(destino, filtro), heroi)
+    };
+    let detalhes = !app.info.vazio();
+    let mut cartoes = vec![botao(if tudo { "Todo o acervo" } else { "Todos de A a Z" }, None)];
+    for (filtro, sim) in [
+        (Filtro::Tipo, tudo),
+        (Filtro::Genero, !app.generos.todos.is_empty()),
+        (Filtro::Ano, detalhes),
+        (Filtro::Idade, detalhes),
+        (Filtro::Nota, detalhes),
+        (Filtro::Pais, detalhes),
+        (Filtro::Colecao, !app.franquias.vazio()),
+        (Filtro::Origem, !app.opcoes_de_origem().is_empty()),
+        (Filtro::Vistos, true),
+        (Filtro::Ordem, true),
+    ] {
+        if sim {
+            cartoes.push(botao(filtro.nome(), Some(filtro)));
+        }
+    }
+    Some(Fila { titulo: "Filtrar o acervo".into(), tipo: Tipo::Filtro, cartoes })
+}
+
+/// O botão da fileira de filtros: uma pílula com o nome.
+fn botao_de_filtro(ui: &mut egui::Ui, quadro: Rect, cartao: &Cartao) {
+    ui.painter().rect_filled(quadro, quadro.height() / 2.0, Color32::from_white_alpha(28));
+    let todos = matches!(cartao.acao, Acao::Filtrar(_, None));
+    let fonte = if todos { forte(15.5) } else { normal(15.5) };
+    ui.painter().text(quadro.center(), Align2::CENTER_CENTER, &cartao.titulo, fonte, TEXTO);
+}
+
 fn on_demand(app: &App) -> Vec<Fila> {
-    let mut filas = vec![categorias(app, false)];
+    let mut filas: Vec<Fila> = fila_filtros(app).into_iter().collect();
+    filas.push(categorias(app, false));
     filas.extend(continuar(app, |_| true));
     for (f, fila) in app.filas.iter().enumerate() {
         if fila.itens.len() >= 4 {
@@ -764,6 +843,9 @@ fn on_demand(app: &App) -> Vec<Fila> {
 fn do_tipo(app: &App, aba: Aba) -> Vec<Fila> {
     let (_, letra, ..) = categoria(aba);
     let mut filas = Vec::new();
+    if matches!(aba, Aba::Filmes | Aba::Series) {
+        filas.extend(fila_filtros(app));
+    }
     filas.extend(continuar(app, |serie| (aba == Aba::Filmes) != serie));
     for (f, fila) in app.filas.iter().enumerate() {
         let do_tipo: Vec<Cartao> = fila
@@ -812,11 +894,13 @@ fn do_tipo(app: &App, aba: Aba) -> Vec<Fila> {
         let (nome, _, cor, icone, sobre) = categoria(aba);
         let colagem: Vec<String> = candidatos.iter().take(4).map(|c| c.capa.clone()).collect();
         let heroi = Heroi::Texto { titulo: format!("{nome} de A a Z"), meta: format!("{} títulos", numero(candidatos.len().max(1))), sinopse: sobre.into(), fundo_de: None };
-        let mut todos = Cartao::novo("Todos de A a Z", Imagem::Nenhuma, Acao::Explorar(aba, String::new()), heroi);
+        let mut todos = Cartao::novo("Todos, com filtros", Imagem::Nenhuma, Acao::Explorar(aba, String::new()), heroi);
         todos.colagem = colagem;
         todos.cor = cor;
         todos.icone = Some(icone);
-        filas.push(Fila { titulo: "Explorar".into(), tipo: Tipo::Secao, cartoes: vec![todos] });
+        // Logo no alto, sem precisar descer a página toda (como na TV Box).
+        let onde = if filas.first().is_some_and(|f| f.tipo == Tipo::Filtro) { 2 } else { 1 };
+        filas.insert(onde.min(filas.len()), Fila { titulo: "Filtrar e explorar".into(), tipo: Tipo::Secao, cartoes: vec![todos] });
     }
     filas
 }
@@ -1080,6 +1164,7 @@ pub(super) fn medidas(tipo: Tipo) -> (egui::Vec2, egui::Vec2) {
         Tipo::Largo => (egui::vec2(276.0, 207.0), egui::vec2(264.0, 148.0)),
         Tipo::Secao => (egui::vec2(352.0, 212.0), egui::vec2(340.0, 200.0)),
         Tipo::Evento => (egui::vec2(340.0, 229.0), egui::vec2(328.0, 170.0)),
+        Tipo::Filtro => (egui::vec2(190.0, 68.0), egui::vec2(178.0, 56.0)),
     }
 }
 
@@ -1112,9 +1197,6 @@ pub fn pagina(app: &mut App, ui: &mut egui::Ui) {
     let altura_do_destaque = if buscando { 128.0 } else { (area.height() * 0.30).clamp(150.0, 230.0) };
     destaque(app, ui, area, altura_do_destaque);
 
-    if matches!(app.aba, Aba::OnDemand | Aba::Filmes | Aba::Series) && crate::vod::tem_acervo() {
-        filtros_no_alto(app, ui, area);
-    }
 
     let lista = Rect::from_min_max(Pos2::new(area.left(), area.top() + altura_do_destaque), area.max);
     let tem_addons = crate::addons::tem_ativo();
@@ -1515,6 +1597,7 @@ pub(super) fn desenhar_cartao(app: &mut App, ui: &mut egui::Ui, rect: Rect, cart
     match tipo {
         Tipo::Secao => secao(app, ui, quadro, cartao),
         Tipo::Evento => jogo(app, ui, quadro, cartao),
+        Tipo::Filtro => botao_de_filtro(ui, quadro, cartao),
         _ => imagem_do_cartao(app, ui, quadro, cartao, tipo),
     }
     if let Some(bot_resp) = bot_resp {
@@ -1529,7 +1612,7 @@ pub(super) fn desenhar_cartao(app: &mut App, ui: &mut egui::Ui, rect: Rect, cart
         // Evita abrir o item quando clicou (ou está sobre) no botão ×.
         resposta = ui.interact(Rect::NOTHING, id.with("vazio"), Sense::hover());
     }
-    if tipo != Tipo::Secao {
+    if !matches!(tipo, Tipo::Secao | Tipo::Filtro) {
         let x = quadro.left();
         let y = quadro.bottom() + 7.0;
         if tipo == Tipo::Capa {
@@ -1546,7 +1629,7 @@ pub(super) fn desenhar_cartao(app: &mut App, ui: &mut egui::Ui, rect: Rect, cart
         Acao::Canal(_) => "Clique ou Enter assiste ao vivo",
         Acao::FiltroEsporte(_) | Acao::FiltroCampeonato(_) => "Clique ou Enter filtra os jogos",
         Acao::Radio(_) => "Clique ou Enter para ouvir",
-        Acao::Pagina(_) | Acao::Explorar(..) => "Clique ou Enter abre",
+        Acao::Pagina(_) | Acao::Explorar(..) | Acao::Filtrar(..) => "Clique ou Enter abre",
         Acao::Novelinha(_) => "Clique ou Enter assiste · N passa ao próximo episódio",
         _ if cartao.favorito => "Clique abre a ficha · botão direito ou S tira dos favoritos",
         _ => "Clique abre a ficha · botão direito ou S favorita",
@@ -1696,119 +1779,5 @@ mod testes {
         assert_eq!(ano_de("Duna", "2021"), 2021);
         assert_eq!(ano_de("Duna (2021)", ""), 2021);
         assert_eq!(ano_de("Blade Runner 2049", ""), 0);
-    }
-}
-
-/// Os filtros do acervo no alto do On Demand e das páginas de Filmes e Séries:
-/// tipo, gênero, coleção, ano, idade, nota, assistidos e ordem. Moram no `App`,
-/// então valem também na grade; escolher um abre a grade já filtrada (no On
-/// Demand, a de filmes, ou a do tipo escolhido).
-fn filtros_no_alto(app: &mut App, ui: &mut egui::Ui, area: Rect) {
-    let largura = (area.width() * 0.62).min(980.0);
-    let faixa = Rect::from_min_size(Pos2::new(area.right() - MARGEM - largura, area.top() + 14.0), egui::vec2(largura, 40.0));
-    let mut abrir: Option<Aba> = None;
-    let padrao = if app.aba == Aba::Series { Aba::Series } else { Aba::Filmes };
-    ui.scope_builder(egui::UiBuilder::new().max_rect(faixa).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
-        egui::ScrollArea::horizontal()
-            .id_salt("filtros-no-alto")
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let rotulo = |s: &str| egui::RichText::new(s).font(super::normal(15.0));
-                    if app.aba == Aba::OnDemand {
-                        ui.menu_button(rotulo("Tipo ⏷"), |ui| {
-                            if ui.button("Filmes").clicked() { abrir = Some(Aba::Filmes); ui.close(); }
-                            if ui.button("Séries").clicked() { abrir = Some(Aba::Series); ui.close(); }
-                        });
-                    }
-                    if !app.generos.todos.is_empty() {
-                        let titulo = if app.genero.is_empty() { "Gênero ⏷".to_string() } else { format!("{} ⏷", app.genero) };
-                        ui.menu_button(rotulo(&titulo), |ui| {
-                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                                if ui.selectable_label(app.genero.is_empty(), "Todos").clicked() { app.genero.clear(); abrir = Some(padrao); ui.close(); }
-                                for nome in app.generos.todos.clone() {
-                                    if ui.selectable_label(app.genero == nome, &nome).clicked() { app.genero = nome; abrir = Some(padrao); ui.close(); }
-                                }
-                            });
-                        });
-                    }
-                    if !app.franquias.vazio() {
-                        let titulo = app.filtro_colecao.as_deref()
-                            .and_then(|id| app.franquias.filtros.iter().find(|f| f.id == id).map(|f| f.rotulo.clone()))
-                            .map(|r| format!("{r} ⏷")).unwrap_or_else(|| "Coleção ⏷".into());
-                        ui.menu_button(rotulo(&titulo), |ui| {
-                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                                if ui.selectable_label(app.filtro_colecao.is_none(), "Todas").clicked() { app.filtro_colecao = None; abrir = Some(padrao); ui.close(); }
-                                let mut grupo = String::new();
-                                for f in app.franquias.filtros.clone() {
-                                    if f.grupo != grupo {
-                                        grupo = f.grupo.clone();
-                                        ui.label(egui::RichText::new(&grupo).color(super::SECUNDARIO));
-                                    }
-                                    let ativo = app.filtro_colecao.as_deref() == Some(f.id.as_str());
-                                    if ui.selectable_label(ativo, &f.rotulo).clicked() { app.filtro_colecao = Some(f.id.clone()); abrir = Some(padrao); ui.close(); }
-                                }
-                            });
-                        });
-                    }
-                    // Origem: o que a própria pessoa colocou (listas e add-ons).
-                    let opcoes = app.opcoes_de_origem();
-                    if !opcoes.is_empty() {
-                        let titulo = app.filtro_origem.as_ref()
-                            .and_then(|o| opcoes.iter().find(|(id, _)| id == o).map(|(_, n)| format!("{n} ⏷")))
-                            .unwrap_or_else(|| "Origem ⏷".into());
-                        ui.menu_button(rotulo(&titulo), |ui| {
-                            if ui.selectable_label(app.filtro_origem.is_none(), "Tudo").clicked() { app.escolher_origem(None); abrir = Some(padrao); ui.close(); }
-                            for (id, nome) in &opcoes {
-                                let ativo = app.filtro_origem.as_deref() == Some(id.as_str());
-                                if ui.selectable_label(ativo, nome).clicked() { app.escolher_origem(Some(id.clone())); abrir = Some(padrao); ui.close(); }
-                            }
-                        });
-                    }
-                    if !app.info.vazio() {
-                        let titulo = if app.filtro_anos.is_some() { format!("{} ⏷", app.rotulo_anos) } else { "Ano ⏷".into() };
-                        ui.menu_button(rotulo(&titulo), |ui| {
-                            if ui.selectable_label(app.filtro_anos.is_none(), "Todos").clicked() { app.filtro_anos = None; abrir = Some(padrao); ui.close(); }
-                            for (r, faixa) in super::grade::faixas_de_ano() {
-                                if ui.selectable_label(app.filtro_anos == Some(faixa), &r).clicked() { app.filtro_anos = Some(faixa); app.rotulo_anos = r; abrir = Some(padrao); ui.close(); }
-                            }
-                        });
-                        let titulo = match app.filtro_idade { None => "Idade ⏷".to_string(), Some(0) => "Livre ⏷".into(), Some(i) => format!("Até {i} ⏷") };
-                        ui.menu_button(rotulo(&titulo), |ui| {
-                            if ui.selectable_label(app.filtro_idade.is_none(), "Todas").clicked() { app.filtro_idade = None; abrir = Some(padrao); ui.close(); }
-                            for (r, i) in [("Livre", 0i8), ("Até 10", 10), ("Até 12", 12), ("Até 14", 14), ("Até 16", 16)] {
-                                if ui.selectable_label(app.filtro_idade == Some(i), r).clicked() { app.filtro_idade = Some(i); abrir = Some(padrao); ui.close(); }
-                            }
-                        });
-                        let titulo = if app.filtro_nota == 0 { "Nota ⏷".to_string() } else { format!("{}+ ⏷", app.filtro_nota) };
-                        ui.menu_button(rotulo(&titulo), |ui| {
-                            for n in [0u8, 6, 7, 8] {
-                                let r = if n == 0 { "Qualquer".to_string() } else { format!("{n} ou mais") };
-                                if ui.selectable_label(app.filtro_nota == n, r).clicked() { app.filtro_nota = n; abrir = Some(padrao); ui.close(); }
-                            }
-                        });
-                    }
-                    let titulo = match app.filtro_vistos { 1 => "Já assisti ⏷", 2 => "Não assisti ⏷", _ => "Assistidos ⏷" };
-                    ui.menu_button(rotulo(titulo), |ui| {
-                        for (r, v) in [("Todos", 0u8), ("Já assisti", 1), ("Não assisti", 2)] {
-                            if ui.selectable_label(app.filtro_vistos == v, r).clicked() { app.filtro_vistos = v; abrir = Some(padrao); ui.close(); }
-                        }
-                    });
-                    ui.menu_button(rotulo("Ordem ⏷"), |ui| {
-                        if ui.button("Mais novos").clicked() { app.ordem_az = false; app.ordem_extra = None; abrir = Some(padrao); ui.close(); }
-                        if ui.button("A a Z").clicked() { app.ordem_az = true; app.ordem_extra = None; abrir = Some(padrao); ui.close(); }
-                        if !app.info.vazio() {
-                            if ui.button("Populares").clicked() { app.ordem_extra = Some(crate::OrdemExtra::Populares); abrir = Some(padrao); ui.close(); }
-                            if ui.button("Mais bem avaliados").clicked() { app.ordem_extra = Some(crate::OrdemExtra::Melhores); abrir = Some(padrao); ui.close(); }
-                        }
-                    });
-                });
-            });
-    });
-    if let Some(aba) = abrir {
-        app.abrir_secao(aba);
-        app.explorar = true;
-        app.foco_vod = 0;
     }
 }

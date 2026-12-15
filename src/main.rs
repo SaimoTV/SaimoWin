@@ -589,6 +589,9 @@ struct App {
     acervo: Vec<vod::Achado>,
     /// O título que espera a letra dele terminar de chegar para abrir.
     abrir_ao_chegar: Option<(String, bool)>,
+    /// Série aberta pelo "Continue assistindo": toca o episódio assim que a
+    /// lista chegar.
+    pub continuar_direto: Option<String>,
     favoritos_vod: Vec<String>,
     /// Busca do acervo, separada da busca de canais da barra lateral.
     busca_vod: String,
@@ -704,6 +707,12 @@ struct App {
     pub filtro_colecao: Option<String>,
     /// Origem: None (tudo), "saimo", "lista:<id>" ou "addon:<endereço do manifesto>".
     pub filtro_origem: Option<String>,
+    /// "Todo o acervo": só filmes, só séries ou os dois.
+    pub filtro_tipo: Option<bool>,
+    pub filtro_pais: Option<String>,
+    /// O painel de filtro aberto e o que a fileira "Filtrar o acervo" pediu.
+    pub(crate) painel_filtro: Option<tela::Painel>,
+    pub(crate) painel_pedido: Option<tela::Filtro>,
     /// O catálogo do add-on escolhido em Origem (chega pela rede).
     pub obras_da_origem: Vec<addons_tela::ObraAddon>,
     /// As opções de Origem, relidas no máximo a cada 2 s (a lista de listas
@@ -1000,6 +1009,7 @@ impl App {
             carregando_vod: false,
             acervo: Vec::new(),
             abrir_ao_chegar: None,
+            continuar_direto: None,
             favoritos_vod: ler_lista("favoritos-vod.txt"),
             busca_vod: String::new(),
             quadro: 0,
@@ -1084,6 +1094,10 @@ impl App {
             franquias: colecoes_vod::ColecoesVod::default(),
             filtro_colecao: None,
             filtro_origem: None,
+            filtro_tipo: None,
+            filtro_pais: None,
+            painel_filtro: None,
+            painel_pedido: None,
             obras_da_origem: Vec::new(),
             opcoes_origem: std::cell::RefCell::new(None),
             novelinhas: novelinhas::Novelinhas::default(),
@@ -1984,8 +1998,7 @@ impl App {
         let Some(ep) = t.episodio.clone() else { return false };
         let Some(seguinte) = ep.seguinte() else { return false };
         if !seguinte.urls.is_empty() {
-            // O que acabou não fica no "continuar assistindo".
-            progresso::esquecer(&t.titulo);
+            progresso::terminou(&t.titulo);
             self.tocar_episodio(&ep.serie, seguinte, ep.lista);
             return true;
         }
@@ -2000,7 +2013,7 @@ impl App {
             return false;
         }
         self.proximo_addon_em_curso = true;
-        progresso::esquecer(&t.titulo);
+        progresso::terminou(&t.titulo);
         self.aviso = Some((
             format!("{} · T{} E{}: buscando fonte…", ep.serie, seguinte.temporada, seguinte.numero),
             Instant::now(),
@@ -2091,6 +2104,45 @@ impl App {
         }
     }
 
+    /// O cartão de série do "Continue assistindo" toca direto, como na TV Box:
+    /// o episódio em que parou ou, se ele acabou, o seguinte.
+    fn tocar_continuacao(&mut self) {
+        let Some(nome) = self.continuar_direto.clone() else { return };
+        match self.serie_aberta.as_ref() {
+            // Ainda esperando a letra da série chegar.
+            None if self.abrir_ao_chegar.is_some() => return,
+            Some(s) if s.titulo == nome => {}
+            _ => {
+                self.continuar_direto = None;
+                return;
+            }
+        }
+        // `carregando_vod` não serve aqui: a lista da letra o desliga antes de os
+        // episódios chegarem. Enquanto a página for a mesma, espera.
+        if self.episodios.is_empty() {
+            return;
+        }
+        self.continuar_direto = None;
+        let Some(parado) = progresso::onde_parou_na_serie(&nome) else { return };
+        let Some((_, temporada, numero)) = progresso::episodio_da_chave(&parado.chave) else { return };
+        let atual = EpisodioTocando {
+            serie: nome.clone(),
+            temporada,
+            numero,
+            versao: String::new(),
+            lista: self.episodios.clone(),
+        };
+        let episodio = if parado.terminado {
+            atual.seguinte()
+        } else {
+            self.episodios.iter().find(|e| e.temporada == temporada && e.numero == numero).cloned()
+        };
+        // Sem o episódio, fica a página da série.
+        let Some(episodio) = episodio else { return };
+        self.temporada_aberta = episodio.temporada;
+        self.tocar_episodio(&nome, episodio, atual.lista);
+    }
+
     /// Grava onde o filme parou. `agora` força, em vez de esperar os 15 s.
     pub fn guardar_progresso(&mut self, agora: bool) {
         if !agora && self.ultimo_progresso.elapsed() < Duration::from_secs(15) {
@@ -2102,6 +2154,12 @@ impl App {
             return;
         }
         if let Some((posicao, duracao)) = mpv.posicao() {
+            // A retomada ainda não saltou: gravar o começo apagaria o ponto.
+            let saltando = filme.desde.elapsed() < Duration::from_secs(30)
+                && progresso::onde_parou(&filme.titulo).is_some_and(|m| m.posicao > posicao + 30.0);
+            if saltando && posicao < 60.0 {
+                return;
+            }
             progresso::salvar(&filme.titulo, posicao, duracao);
             estatisticas::tocando();
             if agora {
@@ -3019,6 +3077,7 @@ impl App {
                                 let url = t.urls.get(fonte).cloned().unwrap_or_default();
                                 telemetria::tocou("vod", &titulo, &url, fonte + 1, ms);
                                 self.retomar();
+                                progresso::comecou(&titulo);
                             }
                         }
                     }
@@ -3041,6 +3100,7 @@ impl App {
                             // Chegou ao fim: nada a retomar da próxima vez.
                             if let Some(filme) = self.tocando_vod.as_ref() {
                                 progresso::esquecer(&filme.titulo);
+                                progresso::finalizar_serie(&filme.titulo);
                             }
                             telemetria::parou();
                             self.tocando_vod = None;
@@ -3114,6 +3174,7 @@ impl App {
         self.acompanhar_vod();
         self.contar_video();
         self.guardar_progresso(false);
+        self.tocar_continuacao();
     }
 
     /// O monitor só conta o tempo com o vídeo andando de verdade.
@@ -3663,6 +3724,10 @@ impl App {
     /// O que cada tecla faz. O controle remoto do celular passa por aqui
     /// também, com as mesmas teclas.
     pub fn tecla(&mut self, ctx: &egui::Context, key: egui::Key, modifiers: egui::Modifiers) {
+        if self.painel_filtro.is_some() {
+            self.tecla_no_painel(key);
+            return;
+        }
         // Enter com o botão de pular à vista faz o que o botão diz; Esc
         // dispensa o cartão do próximo episódio.
         if self.aba == Aba::Canais && self.tocando_vod.is_some() {
@@ -3771,7 +3836,7 @@ impl App {
                     self.episodios_no_player = false;
                 } else if self.serie_aberta.is_some() {
                     self.serie_aberta = None;
-                } else if self.explorar && self.aba.de_tipo() {
+                } else if self.explorar && (self.aba.de_tipo() || self.aba == Aba::OnDemand) {
                     self.explorar = false;
                     self.foco_vod = 0;
                 } else if matches!(self.aba, Aba::Filmes | Aba::Series | Aba::Animes | Aba::Doramas) {
@@ -3957,6 +4022,8 @@ impl App {
         self.filtro_nota.hash(&mut h);
         self.filtro_colecao.hash(&mut h);
         self.filtro_origem.hash(&mut h);
+        self.filtro_tipo.hash(&mut h);
+        self.filtro_pais.hash(&mut h);
         self.obras_da_origem.len().hash(&mut h);
         self.filtro_vistos.hash(&mut h);
         if self.filtro_vistos != 0 { progresso::versao().hash(&mut h); }
@@ -3984,9 +4051,10 @@ impl App {
 
         // Coleções e 18+ já estão inteiros na memória; o resto vem do índice.
         if matches!(self.aba, Aba::Animes | Aba::Doramas) {
-            return self
+            let itens = self
                 .series_na_tela()
                 .into_iter()
+                .filter(|s| self.passa_filtros(&s.titulo, true, &s.ano))
                 .map(|s| {
                     let ano = if s.ano.is_empty() { String::new() } else { format!("{} · ", s.ano) };
                     ItemNaTela {
@@ -3997,6 +4065,7 @@ impl App {
                     }
                 })
                 .collect();
+            return self.ordenar_itens(itens, &busca);
         }
         if self.aba == Aba::Extras {
             return self
@@ -4011,9 +4080,13 @@ impl App {
                 .collect();
         }
 
-        let mut itens: Vec<ItemNaTela> = self.acervo
+        let itens: Vec<ItemNaTela> = self.acervo
             .iter()
-            .filter(|a| a.serie == serie || self.aba == Aba::Favoritos)
+            .filter(|a| match self.aba {
+                Aba::Favoritos => true,
+                Aba::OnDemand => self.filtro_tipo.is_none_or(|s| s == a.serie),
+                _ => a.serie == serie,
+            })
             // Nome sem nenhuma letra nem número ("(2024)") é lixo da lista de
             // origem: abria a grade como primeiro cartão, sem capa.
             .filter(|a| tem_nome(&a.titulo))
@@ -4029,6 +4102,20 @@ impl App {
                 letra: a.letra.clone(),
             })
             .collect();
+        let mut itens = itens;
+        // O mesmo filme em duas pastas ("A Guerra dos Mundos" e "A Guerra dos
+        // Mundos (2025)") aparece uma vez só. Nos favoritos fica como foi marcado.
+        if self.aba != Aba::Favoritos {
+            let mut vistos = std::collections::HashSet::new();
+            itens.retain(|i| {
+                let ano = self.info.de(&i.titulo, i.serie).map(|d| d.ano).filter(|a| *a > 0).unwrap_or_else(|| ano_do_item(i));
+                vistos.insert((i.serie, sem_ano_no_fim(&catalogo::chave_de_ordem(&i.titulo)), ano))
+            });
+        }
+        self.ordenar_itens(itens, &busca)
+    }
+
+    fn ordenar_itens(&self, mut itens: Vec<ItemNaTela>, busca: &str) -> Vec<ItemNaTela> {
         if let Some(o) = self.ordem_extra {
             itens.sort_by_cached_key(|i| {
                 let d = self.info.de(&i.titulo, i.serie).unwrap_or_default();
@@ -4042,27 +4129,31 @@ impl App {
         }
         // Sem busca, o mais novo primeiro: é o que a pessoa procura ao abrir
         // Filmes, e não "#Alive" só porque "#" vem antes de "A".
+        let simbolo = |i: &ItemNaTela| !i.titulo.chars().next().is_some_and(|c| c.is_alphanumeric());
         if busca.is_empty() && self.ordem_az {
-            let simbolo = |i: &ItemNaTela| !i.titulo.chars().next().is_some_and(|c| c.is_alphanumeric());
             itens.sort_by_cached_key(|i| (simbolo(i), catalogo::chave_de_ordem(&i.titulo)));
         } else if busca.is_empty() {
-            let ano = |i: &ItemNaTela| {
-                i.detalhe.get(..4).and_then(|a| a.parse::<u32>().ok()).or_else(|| {
-                    let t = i.titulo.trim_end();
-                    t.ends_with(')').then_some(t.len()).filter(|n| *n >= 6).and_then(|n| t.get(n - 5..n - 1)?.parse().ok())
-                })
-                // "Blade Runner 2049" não é de 2049.
-                .filter(|a| (1900..=2027).contains(a))
-                .unwrap_or(0)
-            };
-            let simbolo = |i: &ItemNaTela| !i.titulo.chars().next().is_some_and(|c| c.is_alphanumeric());
             // A chave de cada um calculada uma vez só: no sort_by ela era
             // refeita a cada comparação, centenas de milhares de vezes.
             itens.sort_by_cached_key(|i| {
-                (simbolo(i), std::cmp::Reverse(ano(i)), catalogo::chave_de_ordem(&i.titulo))
+                let ano = self.info.de(&i.titulo, i.serie).map(|d| d.ano).filter(|a| *a > 0).unwrap_or_else(|| ano_do_item(i));
+                (simbolo(i), std::cmp::Reverse(ano), catalogo::chave_de_ordem(&i.titulo))
             });
         }
         itens
+    }
+
+    /// Os títulos que esta grade tem antes dos filtros (para contar as coleções).
+    pub(crate) fn titulos_da_grade(&self) -> Vec<(String, bool)> {
+        if matches!(self.aba, Aba::Animes | Aba::Doramas) {
+            return self.series.iter().map(|s| (s.titulo.clone(), true)).collect();
+        }
+        let serie = self.aba == Aba::Series;
+        self.acervo
+            .iter()
+            .filter(|a| self.aba == Aba::OnDemand || a.serie == serie)
+            .map(|a| (a.titulo.clone(), a.serie))
+            .collect()
     }
 
     /// O título passa nos filtros de ano, idade e nota da grade?
@@ -4075,7 +4166,7 @@ impl App {
                 return false;
             }
         }
-        if self.filtro_anos.is_none() && self.filtro_idade.is_none() && self.filtro_nota == 0 {
+        if self.filtro_anos.is_none() && self.filtro_idade.is_none() && self.filtro_nota == 0 && self.filtro_pais.is_none() {
             return true;
         }
         let d = self.info.de(titulo, serie);
@@ -4095,11 +4186,30 @@ impl App {
         if self.filtro_nota > 0 && !d.is_some_and(|d| d.nota >= self.filtro_nota as f32) {
             return false;
         }
+        if let Some(p) = &self.filtro_pais {
+            if !d.is_some_and(|d| d.pais == p.as_bytes()) {
+                return false;
+            }
+        }
         true
     }
 
     /// Abre um título da grade: a letra dele pode ainda não ter chegado, e aí
     /// a abertura fica esperando o recado com a lista.
+    /// O clique num cartão do "Continue assistindo": filme toca; série toca o
+    /// episódio. Anime e dorama moram nas coleções, fora do índice por letra.
+    pub fn abrir_continuacao(&mut self, item: ItemNaTela) {
+        self.continuar_direto = item.serie.then(|| item.titulo.clone());
+        let da_colecao = self.colecoes.values().flatten().find(|(s, _)| item.serie && s.titulo == item.titulo).cloned();
+        if let Some((serie, episodios)) = da_colecao {
+            self.episodios_colecao.insert(serie.titulo.clone(), episodios);
+            self.foco_vod = 0;
+            self.abrir_serie(serie);
+            return;
+        }
+        self.abrir_item(item);
+    }
+
     pub fn abrir_item(&mut self, item: ItemNaTela) {
         if item.letra == "addon" {
             if let Some(obra) = self.obras_da_origem.iter().find(|o| o.titulo == item.titulo && o.serie == item.serie).cloned() {
@@ -4875,6 +4985,8 @@ vec4 hook() {{
             self.episodios_colecao.clear();
         }
         self.aba = aba;
+        self.painel_filtro = None;
+        self.painel_pedido = None;
         self.busca_vod.clear();
         self.foco_vod = 0;
         self.serie_aberta = None;
@@ -5462,6 +5574,8 @@ fn foto_de_teste(app: &mut App, ctx: &egui::Context) {
             "ondemand" => app.abrir_secao(Aba::OnDemand),
             "filmes" => app.abrir_secao(Aba::Filmes),
             "series" => app.abrir_secao(Aba::Series),
+            "tudo" => app.abrir_grade(Aba::OnDemand, None),
+            "filtro" => app.abrir_grade(Aba::OnDemand, Some(tela::Filtro::Colecao)),
             "explorar" => {
                 app.abrir_secao(Aba::Filmes);
                 app.explorar = true;
@@ -5589,6 +5703,29 @@ fn foto_de_teste(app: &mut App, ctx: &egui::Context) {
             let _ = buffer.save(&destino);
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+}
+
+/// O ano que o item traz no detalhe ou colado no nome "(2024)".
+fn ano_do_item(i: &ItemNaTela) -> u32 {
+    i.detalhe
+        .get(..4)
+        .and_then(|a| a.parse::<u32>().ok())
+        .or_else(|| {
+            let t = i.titulo.trim_end();
+            t.ends_with(')').then_some(t.len()).filter(|n| *n >= 6).and_then(|n| t.get(n - 5..n - 1)?.parse().ok())
+        })
+        // "Blade Runner 2049" não é de 2049.
+        .filter(|a| (1900..=2027).contains(a))
+        .unwrap_or(0)
+}
+
+/// O nome sem o "(2024)" do fim.
+fn sem_ano_no_fim(t: &str) -> String {
+    let t = t.trim_end();
+    match t.rfind(" (") {
+        Some(i) if t.ends_with(')') && t.len() - i == 7 => t[..i].to_string(),
+        _ => t.to_string(),
     }
 }
 

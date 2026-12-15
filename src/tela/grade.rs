@@ -6,7 +6,7 @@
 
 use super::paginas::{self, cartao_de_titulo, desenhar_cartao, medidas, Tipo, ESPACO, MARGEM};
 use super::{aceso, botao_redondo, forte, normal, pilula, rotulo_de_secao, Icone, acento, FUNDO, SECUNDARIO, TEXTO};
-use crate::{legendas, Aba, App, Destino, OrdemExtra};
+use crate::{legendas, Aba, App, Destino};
 use eframe::egui::{self, Align2, Pos2, Rect, Sense};
 
 /// O nome da grade que está aberta.
@@ -14,6 +14,7 @@ fn titulo(app: &App) -> String {
     match app.aba {
         Aba::Favoritos => "Favoritos".into(),
         Aba::Extras => "+18".into(),
+        Aba::OnDemand => "Todo o acervo".into(),
         aba => {
             let (nome, ..) = paginas::categoria(aba);
             if app.genero.is_empty() { format!("{nome} de A a Z") } else { format!("{nome}: {}", app.genero) }
@@ -29,7 +30,7 @@ pub fn grade_tela(app: &mut App, ui: &mut egui::Ui) {
     // Cabeçalho: voltar à página do tipo, o nome, a busca.
     let cabecalho = Rect::from_min_size(Pos2::new(conteudo.left(), topo), egui::vec2(conteudo.width(), 52.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(cabecalho).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-        if app.aba.de_tipo() && botao_redondo(ui, Icone::Voltar, 44.0, "Voltar (Esc)", false).clicked() {
+        if (app.aba.de_tipo() || app.aba == Aba::OnDemand) && botao_redondo(ui, Icone::Voltar, 44.0, "Voltar (Esc)", false).clicked() {
             app.explorar = false;
             app.foco_vod = 0;
         }
@@ -38,13 +39,14 @@ pub fn grade_tela(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         let total = app.itens_na_tela().len();
         if total > 0 {
-            ui.label(egui::RichText::new(format!("{total} títulos")).font(normal(15.0)).color(SECUNDARIO));
+            ui.label(egui::RichText::new(format!("{} títulos", paginas::numero(total))).font(normal(15.0)).color(SECUNDARIO));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let largura = (ui.available_width() * 0.45).clamp(200.0, 380.0);
             let dica = match app.aba {
                 Aba::Series | Aba::Animes | Aba::Doramas => "Buscar série",
                 Aba::Favoritos => "Buscar nos favoritos",
+                Aba::OnDemand => "Buscar título",
                 _ => "Buscar filme",
             };
             if super::campo_de_busca(ui, &mut app.busca_vod, dica, "busca-acervo", largura, 44.0).changed() {
@@ -54,177 +56,36 @@ pub fn grade_tela(app: &mut App, ui: &mut egui::Ui) {
     });
     topo = cabecalho.bottom() + 12.0;
 
-    // Ordem e gêneros, como a régua da grade da TV Box.
-    let filtros = Rect::from_min_size(Pos2::new(conteudo.left(), topo), egui::vec2(conteudo.width(), 38.0));
-    let mut escolhido: Option<String> = None;
-    let mut letra: Option<String> = None;
-    ui.scope_builder(egui::UiBuilder::new().max_rect(filtros), |ui| {
-        egui::ScrollArea::horizontal()
-            .id_salt("filtros-da-grade")
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    // As letras sobraram só no +18: o resto lista o acervo
-                    // inteiro a partir do índice de busca.
-                    if app.aba == Aba::Extras {
+    // O +18 ainda anda por letra; o resto lista o acervo inteiro pelo índice.
+    if app.aba == Aba::Extras {
+        let letras = Rect::from_min_size(Pos2::new(conteudo.left(), topo), egui::vec2(conteudo.width(), 38.0));
+        let mut letra: Option<String> = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(letras), |ui| {
+            egui::ScrollArea::horizontal()
+                .id_salt("letras-da-grade")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         for (l, quantos) in app.gavetas.iter().map(|g| (g.letra.clone(), g.filmes)).collect::<Vec<_>>() {
                             if pilula(ui, None, &l, l == app.letra, 34.0).on_hover_text(format!("{quantos} títulos")).clicked() {
                                 letra = Some(l);
                             }
                         }
-                        ui.add_space(12.0);
-                    } else if app.aba != Aba::Favoritos {
-                        let extra = app.ordem_extra;
-                        if pilula(ui, Some(Icone::Historico), "Mais novos", !app.ordem_az && extra.is_none(), 34.0).clicked() {
-                            app.ordem_az = false;
-                            app.ordem_extra = None;
-                            app.foco_vod = 0;
-                        }
-                        if pilula(ui, Some(Icone::Ordenar), "A a Z", app.ordem_az && extra.is_none(), 34.0).clicked() {
-                            app.ordem_az = true;
-                            app.ordem_extra = None;
-                            app.foco_vod = 0;
-                        }
-                        if !app.info.vazio() {
-                            if pilula(ui, None, "Populares", extra == Some(OrdemExtra::Populares), 34.0).clicked() {
-                                app.ordem_extra = Some(OrdemExtra::Populares);
-                                app.foco_vod = 0;
-                            }
-                            if pilula(ui, None, "Mais bem avaliados", extra == Some(OrdemExtra::Melhores), 34.0).clicked() {
-                                app.ordem_extra = Some(OrdemExtra::Melhores);
-                                app.foco_vod = 0;
-                            }
-                        }
-                        ui.add_space(12.0);
-                    }
-                    // Só depois que o arquivo de gêneros chega: oferecer um
-                    // filtro que devolve vazio é pior que não oferecer.
-                    if !app.generos.todos.is_empty() {
-                        if pilula(ui, None, "Todos os gêneros", app.genero.is_empty(), 34.0).clicked() {
-                            escolhido = Some(String::new());
-                        }
-                        for nome in app.generos.todos.clone() {
-                            if pilula(ui, None, &nome, app.genero == nome, 34.0).clicked() {
-                                escolhido = Some(if app.genero == nome { String::new() } else { nome });
-                            }
-                        }
-                    }
+                    });
                 });
-            });
-    });
-    if let Some(l) = letra {
-        app.busca_vod.clear();
-        app.abrir_letra(l);
+        });
+        if let Some(l) = letra {
+            app.busca_vod.clear();
+            app.abrir_letra(l);
+        }
+        topo = letras.bottom() + 10.0;
     }
-    if let Some(novo) = escolhido {
-        app.genero = novo;
-        app.foco_vod = 0;
-    }
+
+    // "Gênero: Todos ▾", como os botões no alto da grade da TV Box.
+    let filtros = Rect::from_min_size(Pos2::new(conteudo.left(), topo), egui::vec2(conteudo.width(), 44.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(filtros), |ui| super::filtros::barra(app, ui));
     topo = filtros.bottom() + 10.0;
-
-    // Ano, idade e nota (detalhes.txt), numa segunda régua.
-    if !app.info.vazio() && !matches!(app.aba, Aba::Favoritos | Aba::Extras) {
-        let segunda = Rect::from_min_size(Pos2::new(conteudo.left(), topo), egui::vec2(conteudo.width(), 38.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(segunda), |ui| {
-            egui::ScrollArea::horizontal()
-                .id_salt("filtros-detalhes")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        let mut mudou = false;
-                        if pilula(ui, None, "Todos os anos", app.filtro_anos.is_none(), 34.0).clicked() {
-                            app.filtro_anos = None;
-                            mudou = true;
-                        }
-                        for (rotulo, faixa) in faixas_de_ano() {
-                            let ativo = app.filtro_anos == Some(faixa);
-                            if pilula(ui, None, &rotulo, ativo, 34.0).clicked() {
-                                app.filtro_anos = if ativo { None } else { Some(faixa) };
-                                app.rotulo_anos = rotulo.clone();
-                                mudou = true;
-                            }
-                        }
-                        ui.add_space(12.0);
-                        for (rotulo, idade) in [("Livre", 0i8), ("Até 10", 10), ("Até 12", 12), ("Até 14", 14), ("Até 16", 16)] {
-                            let ativo = app.filtro_idade == Some(idade);
-                            if pilula(ui, None, rotulo, ativo, 34.0).on_hover_text("Classificação indicativa").clicked() {
-                                app.filtro_idade = if ativo { None } else { Some(idade) };
-                                mudou = true;
-                            }
-                        }
-                        ui.add_space(12.0);
-                        for nota in [6u8, 7, 8] {
-                            let ativo = app.filtro_nota == nota;
-                            if pilula(ui, Some(Icone::Estrela), &format!("{nota}+"), ativo, 34.0).on_hover_text("Nota mínima").clicked() {
-                                app.filtro_nota = if ativo { 0 } else { nota };
-                                mudou = true;
-                            }
-                        }
-                        // Origem: Saimo, cada lista da pessoa, cada add-on.
-                        let opcoes = app.opcoes_de_origem();
-                        if !opcoes.is_empty() {
-                            ui.add_space(12.0);
-                            for (id, nome) in opcoes {
-                                let ativo = app.filtro_origem.as_deref() == Some(id.as_str());
-                                if pilula(ui, None, &nome, ativo, 34.0).on_hover_text("Origem: o que você colocou").clicked() {
-                                    app.escolher_origem(if ativo { None } else { Some(id) });
-                                    mudou = true;
-                                }
-                            }
-                        }
-                        ui.add_space(12.0);
-                        for (rotulo, valor) in [("Já assisti", 1u8), ("Não assisti", 2)] {
-                            let ativo = app.filtro_vistos == valor;
-                            if pilula(ui, None, rotulo, ativo, 34.0).on_hover_text("Assistidos").clicked() {
-                                app.filtro_vistos = if ativo { 0 } else { valor };
-                                mudou = true;
-                            }
-                        }
-                        if mudou {
-                            app.foco_vod = 0;
-                        }
-                    });
-                });
-        });
-        topo = segunda.bottom() + 10.0;
-    }
-
-    // Coleções (colecoes.txt): Marvel, DC, Star Wars, Pixar, Netflix, temas.
-    if !app.franquias.vazio() && !matches!(app.aba, Aba::Favoritos | Aba::Extras | Aba::Animes | Aba::Doramas) {
-        let terceira = Rect::from_min_size(Pos2::new(conteudo.left(), topo), egui::vec2(conteudo.width(), 38.0));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(terceira), |ui| {
-            egui::ScrollArea::horizontal()
-                .id_salt("filtros-colecoes")
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        let mut escolhida: Option<Option<String>> = None;
-                        if pilula(ui, None, "Todas as coleções", app.filtro_colecao.is_none(), 34.0).clicked() {
-                            escolhida = Some(None);
-                        }
-                        let mut grupo = String::new();
-                        for f in app.franquias.filtros.clone() {
-                            if f.grupo != grupo {
-                                ui.add_space(12.0);
-                                grupo = f.grupo.clone();
-                            }
-                            let ativo = app.filtro_colecao.as_deref() == Some(f.id.as_str());
-                            if pilula(ui, None, &f.rotulo, ativo, 34.0).on_hover_text(&f.grupo).clicked() {
-                                escolhida = Some(if ativo { None } else { Some(f.id.clone()) });
-                            }
-                        }
-                        if let Some(c) = escolhida {
-                            app.filtro_colecao = c;
-                            app.foco_vod = 0;
-                        }
-                    });
-                });
-        });
-        topo = terceira.bottom() + 10.0;
-    }
 
     let lista = Rect::from_min_max(Pos2::new(area.left(), topo), area.max);
     ui.scope_builder(egui::UiBuilder::new().max_rect(lista), |ui| grade(app, ui));

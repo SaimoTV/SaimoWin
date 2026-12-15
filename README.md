@@ -63,10 +63,8 @@ O mesmo desenho da TV Box, refeito para mouse e teclado (`src/tela/`):
 - **On Demand**: as quatro categorias, "Continue assistindo", os destaques, os
   gêneros de filmes e o "Explorar" com cada acervo de A a Z. Cada categoria
   abre a página dela (lançamentos, um gênero por fileira com "Ver todos") e a
-  grade de A a Z com busca, ordem (mais novos, A a Z, mais populares, mais bem
-  avaliados), gêneros em pílulas e uma segunda régua com ano, idade
-  (classificação indicativa) e nota mínima, do `detalhes.txt` do catálogo
-  (`src/info_titulos.rs`).
+  grade de A a Z com busca e os filtros da TV Box (ver "Filtros iguais aos
+  da TV Box"), com dados do `detalhes.txt` do catálogo (`src/info_titulos.rs`).
 - **Ao vivo**: o vídeo na janela inteira; a lista de canais por cima com as
   seções em pílulas, número, logo, programa e andamento; embaixo, o canal com
   o programa, o que vem a seguir e os botões redondos (canais, lista, guia,
@@ -611,13 +609,20 @@ assinatura, não detecção de vírus.
 - **Debrid:** a caixinha de cada provedor não tinha nome e começava desmarcada; quem só colava a chave e salvava ficava sem Debrid (no celular basta colar). Agora digitar a chave liga o provedor, a caixinha se chama "Usar", e uma chave salva sem nenhum provedor ligado passa a valer. As esperas do TorBox, Real-Debrid e AllDebrid ficaram iguais às do Android (6 × 1,2 s), e se o Debrid não tiver o torrent pronto o filme toca pelo motor embutido.
 - **Atualização automática (Windows):** com versão nova, "Atualizar agora" baixa o `SaimoTV-Windows-Instalador.exe` dentro do app (barra de progresso), confere o SHA-256 do `versao.json` e roda o instalador com `/S`; o app fecha, o instalador espera até 20 s o `Saimo TV.exe` ficar livre, instala por cima e abre o app de novo (`.onInstSuccess`). Se não der, reabre a versão que estava (`.onInstFailed`). Falhou o download ou o hash: o aviso mostra o erro e oferece o navegador. No Linux continua abrindo o download. Só vale a partir da 3.5.5 (quem está na 3.5.4 atualiza uma vez pelo navegador).
 
-## Filtros globais no alto do On Demand (3.5.12)
+## Filtros iguais aos da TV Box (3.6.0)
 
-No On Demand e nas páginas de Filmes e Séries, uma barra no alto à direita traz Tipo, Gênero, Coleção, Ano, Idade, Nota, Assistidos e Ordem (`tela/paginas.rs::filtros_no_alto`). Os filtros são os mesmos campos do `App` que a grade usa, então valem em todo o acervo; escolher um abre a grade já filtrada (no On Demand, a de filmes, ou a do tipo escolhido).
+- **Fileira "Filtrar o acervo"** no alto do On Demand e das páginas de Filmes e Séries: Todo o acervo (ou Todos de A a Z), Tipo, Gênero, Ano, Idade, Nota, País, Coleção, Origem, Assistidos e Ordem. Cada botão abre a grade já com o painel daquele filtro (`tela/paginas.rs::fila_filtros`).
+- **Botões no alto da grade** ("Gênero: Todos ⏷"), que abrem um painel pela direita (setas, Enter e Esc), em `src/tela/filtros.rs`. Grade nova começa sem filtro.
+- **Todo o acervo**: filmes e séries numa grade só (`Aba::OnDemand` com `explorar`).
+- O mesmo título em duas pastas aparece uma vez (nome e ano). País vem da 7ª coluna do `detalhes.txt`.
+
+## Continue assistindo (3.6.0)
+
+Mesmas regras da TV Box (`src/progresso.rs`, com testes): o cartão toca direto; a série guarda o último episódio em `serie-atual.json`, então não some quando o episódio acaba (o cartão passa ao seguinte) nem quando o próximo mal começou; E10 vem depois do E9; anime e dorama também aparecem.
 
 ## Coleções no On Demand (3.5.11)
 
-Terceira régua de filtros da grade: **coleções** em grupos, franquias (Marvel, DC, Star Wars...), estúdios e canais (Pixar, Netflix, HBO...) e temas (super-heróis, fatos reais...). Dados do `colecoes.txt` do catálogo (gerar_colecoes.py, do TMDB), lidos em `src/colecoes_vod.rs` (com teste); filtro em `App::passa_filtros` (`filtro_colecao`), régua em `src/tela/grade.rs`.
+Filtro da grade: **coleções** em grupos, franquias (Marvel, DC, Star Wars...), estúdios e canais (Pixar, Netflix, HBO...) e temas (super-heróis, fatos reais...). Dados do `colecoes.txt` do catálogo (gerar_colecoes.py, do TMDB), lidos em `src/colecoes_vod.rs` (com teste); filtro em `App::passa_filtros` (`filtro_colecao`), painel em `src/tela/filtros.rs`.
 
 ## Canais de addon (`src/addons_canais.rs`)
 Addon Stremio com catálogo de canais (tipo que não é filme nem série: `tv`, `channel`, `events`...), como o

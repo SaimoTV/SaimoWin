@@ -405,12 +405,10 @@ pub fn serie(app: &mut App, ui: &mut egui::Ui, serie: &vod::Serie) {
     let parou = progresso::onde_parou_na_serie(&serie.titulo);
     let (parou_t, parou_e) = parou
         .as_ref()
-        .and_then(|(rotulo, _)| {
-            let resto = rotulo.rsplit(" · ").next()?;
-            let (t, e) = resto.trim_start_matches('T').split_once(" E")?;
-            Some((t.parse::<u32>().ok()?, e.parse::<u32>().ok()?))
-        })
+        .and_then(|p| progresso::episodio_da_chave(&p.chave))
+        .map(|(_, t, e)| (t, e))
         .unwrap_or((0, 0));
+    let terminado = parou.as_ref().is_some_and(|p| p.terminado);
     if app.temporada_aberta == 0 || !temporadas.contains(&app.temporada_aberta) {
         app.temporada_aberta = if temporadas.contains(&parou_t) { parou_t } else { temporadas.first().copied().unwrap_or(1) };
     }
@@ -458,10 +456,17 @@ pub fn serie(app: &mut App, ui: &mut egui::Ui, serie: &vod::Serie) {
                     ui.add_space(16.0);
                     ui.horizontal(|ui| {
                         // Continuar de onde parou; sem nada pela metade, o primeiro.
+                        // Episódio terminado: o botão é o do seguinte.
                         let alvo = app
                             .episodios
                             .iter()
-                            .position(|e| e.temporada == parou_t && e.numero == parou_e)
+                            .position(|e| {
+                                if terminado {
+                                    (e.temporada, e.numero) > (parou_t, parou_e)
+                                } else {
+                                    e.temporada == parou_t && e.numero == parou_e
+                                }
+                            })
                             .or_else(|| (!app.episodios.is_empty()).then_some(0));
                         if let Some(i) = alvo {
                             let e = &app.episodios[i];
