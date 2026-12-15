@@ -19,12 +19,30 @@ fn agente() -> ureq::Agent {
         .into()
 }
 
+/// Os bytes de um endereço; no erro, o código HTTP quando o servidor respondeu.
+pub(crate) fn baixar(url: &str) -> Result<Vec<u8>, Option<u16>> {
+    let resposta = agente().get(url).call().map_err(|e| match e {
+        ureq::Error::StatusCode(c) => Some(c),
+        _ => None,
+    })?;
+    let mut dados = Vec::new();
+    resposta.into_body().into_reader().take(LIMITE_TEXTO).read_to_end(&mut dados).map_err(|_| None)?;
+    Ok(dados)
+}
+
 pub fn texto(url: &str) -> Option<String> {
+    // Endereço de listas que publica `c/`: vem cifrado e é aberto aqui.
+    if let Some(aberto) = crate::cofre::texto(url) {
+        return aberto;
+    }
     agente().get(url).call().ok()?.into_body().with_config().limit(LIMITE_TEXTO).read_to_string().ok()
 }
 
 /// `true` quando o endereço responde 200. Não lê o corpo.
 pub fn existe(url: &str) -> bool {
+    if let Some(achou) = crate::cofre::existe(url) {
+        return achou;
+    }
     let agente: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .user_agent(crate::AGENTE)

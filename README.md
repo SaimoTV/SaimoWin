@@ -631,3 +631,7 @@ páginas de 100 por catálogo, de novo ao mudar os addons ligados e a cada 20 mi
 `stremio-canal:<addon>/<tipo>/<id>`; `App::tocar` pede o vídeo ao addon em segundo plano
 (`Recado::CanalDeAddonPronto`) e toca o primeiro link direto (link externo e torrent ficam fora).
 Teste com rede: `SAIMO_ADDON_TESTE=<manifest.json> cargo test addons_canais -- --ignored --nocapture`.
+
+## Listas cifradas (3.6.0)
+
+Endereço que publica `c/k` é lido cifrado (`src/cofre.rs`, AES-256-GCM, o mesmo formato do TV Box: SaimoCatalogos/docs/listas-cifradas.md). A chave do app entra no build pelo `build.rs`, partida em três, lida de `../chaves/listas.json` (ou `SAIMO_CHAVES_LISTAS`); **sem o arquivo o programa não compila**. No disco as listas seguem cifradas por `src/protegido.rs`. Teste contra o publicado: `SAIMO_COFRE_BASE=https://…/ cargo test publicadas -- --ignored`.

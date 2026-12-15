@@ -205,6 +205,7 @@ pub fn definir_escolhidos_em(em: i64) {
 
 /// Confere se o endereço serve a lista (200 no arquivo de teste). Rede: fora da thread do desenho.
 pub fn testar(lista: Lista, base: &str) -> bool {
+    crate::cofre::candidata(base);
     crate::rede::existe(&format!("{base}{}", lista.arquivo_de_teste()))
 }
 

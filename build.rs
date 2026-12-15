@@ -16,6 +16,8 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/saimo.ico");
     println!("cargo:rerun-if-changed=build.rs");
 
+    chave_das_listas();
+
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -89,4 +91,34 @@ END
         // executável sem enfeite que uma compilação que não termina.
         _ => println!("cargo:warning=sem {windres}: o .exe sai sem ícone e sem ficha de versão"),
     }
+}
+
+/// Chave das listas cifradas, fora do Git (../chaves/listas.json, ou o caminho
+/// em SAIMO_CHAVES_LISTAS). Sem ela o programa não compila: ninguém monta, só
+/// com o código, um app que abra as listas. Entra partida em três no binário.
+fn chave_das_listas() {
+    use sha2::{Digest, Sha256};
+    println!("cargo:rerun-if-env-changed=SAIMO_CHAVES_LISTAS");
+    let arquivo = std::env::var("SAIMO_CHAVES_LISTAS").map(PathBuf::from).unwrap_or_else(|_| {
+        PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../chaves/listas.json")
+    });
+    println!("cargo:rerun-if-changed={}", arquivo.display());
+    let texto = std::fs::read_to_string(&arquivo).unwrap_or_else(|_| {
+        panic!("sem a chave das listas: {} (ver SaimoCatalogos/docs/listas-cifradas.md)", arquivo.display())
+    });
+    let json: serde_json::Value = serde_json::from_str(&texto).expect("chave das listas ilegível");
+    let app = &json["apps"]["windows"];
+    let hex = app["chave"].as_str().expect("sem a chave do app windows");
+    let id = app["id"].as_str().expect("sem o id do app windows");
+    let chave: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).expect("chave inválida")).collect();
+    // Partes derivadas da própria chave: mesmo arquivo, mesmo binário.
+    let parte = |nome: &str| -> Vec<u8> {
+        Sha256::new().chain_update(&chave).chain_update(nome.as_bytes()).finalize().to_vec()
+    };
+    let (a, b) = (parte("a"), parte("b"));
+    let c: Vec<u8> = (0..32).map(|i| chave[i] ^ a[31 - i] ^ b[(i * 7 + 3) % 32].rotate_left(3)).collect();
+    let codigo = format!(
+        "const PARTE_A: [u8; 32] = {a:?};\nconst PARTE_B: [u8; 32] = {b:?};\nconst PARTE_C: [u8; 32] = {c:?};\nconst APP_ID: &str = {id:?};\n"
+    );
+    std::fs::write(PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("chaves.rs"), codigo).expect("não gravou chaves.rs");
 }

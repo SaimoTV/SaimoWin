@@ -14,6 +14,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 serde = { version = "1.0.229", features = ["derive"] }
 chrono = "0.4.45"
 chacha20poly1305 = "0.10"
+aes-gcm = "0.10"
+hmac = "0.12"
+sha2 = "0.10"
+flate2 = "1"
 # Motor de torrent dentro do próprio executável (sem saimo-torrent.exe à parte).
 saimo-torrent = { path = "../SaimoTorrent" }
 
@@ -33,3 +37,7 @@ strip = true
 # o Linux puxava o OpenSSL (crypto-hash), que a compilação cruzada não tem.
 [patch.crates-io]
 librqbit-sha1-wrapper = { path = "../SaimoTorrent/vendor/librqbit-sha1-wrapper" }
+
+[build-dependencies]
+sha2 = "0.10"
+serde_json = "1"

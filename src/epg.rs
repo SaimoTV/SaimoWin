@@ -104,11 +104,11 @@ fn tabelas() -> Tabelas {
     if let Some(base) = crate::listas::canais() {
         if let Some(texto) = crate::rede::texto(&format!("{base}guia.txt")) {
             if texto.lines().any(|l| l.contains('\t')) {
-                let _ = std::fs::write(&local, &texto);
+                let _ = crate::protegido::gravar(&local, &texto);
                 return ler_tabelas(&texto);
             }
         }
-        if let Ok(texto) = std::fs::read_to_string(&local) {
+        if let Ok(texto) = crate::protegido::ler(&local) {
             return ler_tabelas(&texto);
         }
     }

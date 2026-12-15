@@ -26,6 +26,7 @@ mod colecoes_vod;
 mod novelinhas;
 mod ficha;
 mod catalogo;
+mod cofre;
 mod protegido;
 mod mpv;
 mod progresso;
