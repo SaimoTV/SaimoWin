@@ -1020,7 +1020,8 @@ fn filtros_de_eventos(app: &App) -> Vec<Fila> {
 }
 
 fn cartao_de_radio(indice: usize, radio: &radios::Radio) -> Cartao {
-    let estilo = radios::estilo_de(&radio.nome);
+    let estilo = radios::estilo_da(radio);
+    let estilo = estilo.as_deref();
     let heroi = Heroi::Texto {
         titulo: radio.nome.clone(),
         meta: ["Rádio ao vivo", estilo.unwrap_or("")].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join("  ·  "),
@@ -1046,12 +1047,20 @@ fn filas_de_radios(app: &App) -> Vec<Fila> {
             .radios
             .iter()
             .enumerate()
-            .filter(|(_, r)| radios::estilo_de(&r.nome) == Some(estilo))
+            .filter(|(_, r)| radios::estilo_da(r).as_deref() == Some(estilo))
             .map(|(i, r)| cartao_de_radio(i, r))
             .collect();
         if do_estilo.len() >= 4 {
             filas.push(Fila { titulo: estilo.to_string(), tipo: Tipo::Largo, cartoes: do_estilo });
         }
+    }
+    // Uma fileira por estado, com as rádios que a lista sabe de onde são.
+    let mut estados: std::collections::BTreeMap<String, Vec<Cartao>> = std::collections::BTreeMap::new();
+    for (i, r) in app.radios.iter().enumerate() {
+        if let Some(uf) = &r.uf { estados.entry(uf.clone()).or_default().push(cartao_de_radio(i, r)); }
+    }
+    for (uf, cartoes) in estados {
+        if cartoes.len() >= 4 { filas.push(Fila { titulo: format!("Rádios de {uf}"), tipo: Tipo::Largo, cartoes }); }
     }
     let mut letras: std::collections::BTreeMap<char, Vec<Cartao>> = std::collections::BTreeMap::new();
     for (i, r) in app.radios.iter().enumerate() {

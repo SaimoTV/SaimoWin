@@ -15,20 +15,28 @@ pub struct Radio {
     pub nome: String,
     pub url: String,
     pub logo: Option<String>,
+    /// Estilo e estado (sigla) da lista (`nome|url|logo|estilo|uf`); sem eles o estilo sai do nome.
+    pub estilo: Option<String>,
+    pub uf: Option<String>,
 }
 
 /// Os estilos na ordem da TV Box: rádio que cabe em dois fica no primeiro.
-pub const ESTILOS: [(&str, &[&str]); 6] = [
-    ("Rock", &["rock", "metal", "kiss", "punk"]),
-    ("Notícias e esporte", &["news", "noticia", "cbn", "gaucha", "itatiaia", "tupi", "esporte", "jornal",
-        "bandnews", "radio globo", "eldorado", "bandeirantes"]),
-    ("Gospel e católicas", &["gospel", "evangel", "catolic", "crista", "louvor", "aleluia", "cancao nova",
-        "novo tempo", "aparecida", "fe ", "deus", "jesus", "igreja", "biblia"]),
-    ("Pop e hits", &["pop", "hits", "dance", "mix", "jovem pan", "transamerica", "energia", "eletro", "club",
-        "pulse", "top"]),
-    ("Sertanejo, MPB e samba", &["sertanej", "mpb", "samba", "pagode", "forro", "nativa", "caipira", "brega",
-        "axe", "piseiro", "moda de viola"]),
-    ("Clássica e jazz", &["classic", "jazz", "cultura", "educativa", "universit", "instrumental", "blues", "lounge"]),
+pub const ESTILOS: [(&str, &[&str]); 15] = [
+    ("Notícias e esporte", &["news", "noticia", "cbn", "gaucha", "itatiaia", "tupi", "esporte", "jornal", "bandnews", "radio globo", "eldorado", "bandeirantes"]),
+    ("Gospel e católicas", &["gospel", "evangel", "catolic", "crista", "louvor", "aleluia", "cancao nova", "novo tempo", "aparecida", "fe ", "deus", "jesus", "igreja", "biblia"]),
+    ("Sertanejo", &["sertanej", "caipira", "moda de viola"]),
+    ("Forró e regional", &["forro", "piseiro", "brega", "axe", "nordest"]),
+    ("MPB, samba e pagode", &["mpb", "samba", "pagode"]),
+    ("Rock e metal", &["rock", "metal", "kiss", "punk"]),
+    ("Hip hop e funk", &["hip hop", "rap", "funk", "reggae"]),
+    ("Eletrônica e dance", &["eletro", "dance", "club", "pulse"]),
+    ("Retrô e flashback", &["flashback", "retro", "vintage", "oldies", "saudade"]),
+    ("Clássica e jazz", &["classic", "jazz", "instrumental", "lounge"]),
+    ("Pop e hits", &["pop", "hits", "mix", "jovem pan", "transamerica", "energia", "top"]),
+    ("Infantil", &["infantil", "kids"]),
+    ("Educativa e cultural", &["educativa", "cultura", "universit"]),
+    ("Internacional", &[]),
+    ("Variadas", &[]),
 ];
 
 /// Nome sem acento e em minúsculas, para achar o estilo e a letra.
@@ -40,6 +48,11 @@ pub fn chave(nome: &str) -> String {
 pub fn estilo_de(nome: &str) -> Option<&'static str> {
     let nome = format!("{} ", chave(nome));
     ESTILOS.iter().find(|(_, palavras)| palavras.iter().any(|p| nome.contains(p))).map(|(e, _)| *e)
+}
+
+/// O estilo da rádio: o da lista, ou o que sai do nome.
+pub fn estilo_da(radio: &Radio) -> Option<String> {
+    radio.estilo.clone().or_else(|| estilo_de(&radio.nome).map(str::to_string))
 }
 
 pub fn ler(texto: &str) -> Vec<Radio> {
@@ -54,7 +67,9 @@ pub fn ler(texto: &str) -> Vec<Radio> {
                 return None;
             }
             let logo = partes.next().map(str::trim).filter(|l| l.starts_with("http")).map(str::to_string);
-            Some(Radio { nome, url, logo })
+            let estilo = partes.next().map(str::trim).filter(|e| !e.is_empty()).map(str::to_string);
+            let uf = partes.next().map(str::trim).filter(|e| !e.is_empty()).map(str::to_string);
+            Some(Radio { nome, url, logo, estilo, uf })
         })
         .filter(|r| vistas.insert(r.nome.clone()))
         .collect()
@@ -117,7 +132,7 @@ mod testes {
 
     #[test]
     fn estilo_pelo_nome() {
-        assert_eq!(estilo_de("Kiss FM"), Some("Rock"));
+        assert_eq!(estilo_de("Kiss FM"), Some("Rock e metal"));
         assert_eq!(estilo_de("Rádio Gaúcha"), Some("Notícias e esporte"));
         assert_eq!(estilo_de("Canção Nova"), Some("Gospel e católicas"));
         assert_eq!(estilo_de("Rádio Qualquer"), None);

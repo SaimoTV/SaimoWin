@@ -645,3 +645,6 @@ Episódios (e filmes) abertos direto do Continuar/Favoritos montavam os links "b
 
 ## Canais regionais (17/12)
 Modo Agrupar (padrão) / Todos / Escolher para Globo, SBT, Record e Band. Contrato: SaimoPlayer/docs/canais-regionais.md.
+
+## Rádios: filtros
+A lista `radios.txt` agora vem como `nome|endereço|logo|estilo|uf`. A tela de rádios filtra por estilo (15 estilos) e por estado, com fileiras "Rádios de <UF>"; sem as colunas novas, o estilo sai do nome da rádio.
