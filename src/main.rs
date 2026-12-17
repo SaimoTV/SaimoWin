@@ -594,6 +594,9 @@ struct App {
     /// lista chegar.
     pub continuar_direto: Option<String>,
     favoritos_vod: Vec<String>,
+    /// Id do TMDB de cada favorito ("titulo\tid"): o nome muda quando as
+    /// fontes mudam, o id não.
+    favoritos_ids: Vec<String>,
     /// Busca do acervo, separada da busca de canais da barra lateral.
     busca_vod: String,
     quadro: u32,
@@ -1012,6 +1015,7 @@ impl App {
             abrir_ao_chegar: None,
             continuar_direto: None,
             favoritos_vod: ler_lista("favoritos-vod.txt"),
+            favoritos_ids: ler_lista("favoritos-vod-ids.txt"),
             busca_vod: String::new(),
             quadro: 0,
             ultimo_pulo: None,
@@ -2830,14 +2834,49 @@ impl App {
         self.logos.retain(|chave, _| !chave.starts_with("1280|") && !chave.starts_with("632|"));
     }
 
+    /// Favorito pelo nome ou, se o nome mudou nas fontes, pelo id do TMDB.
+    pub fn eh_favorito_vod(&self, titulo: &str, serie: bool) -> bool {
+        if self.favoritos_vod.iter().any(|f| f == titulo) {
+            return true;
+        }
+        let Some(id) = self.generos.id(titulo, serie) else { return false };
+        self.favoritos_ids.iter().any(|l| {
+            l.split_once('\t').and_then(|(_, i)| i.parse::<u32>().ok()) == Some(id)
+        })
+    }
+
+    /// Acha no acervo de hoje um título guardado antes (favorito, "continuar"):
+    /// o nome exato, o nome sem acento/caixa/pontuação/ano, ou o id do TMDB.
+    pub fn achar_no_acervo(&self, nome: &str) -> Option<&vod::Achado> {
+        if let Some(a) = self.acervo.iter().find(|a| a.titulo == nome) {
+            return Some(a);
+        }
+        let k = catalogo::chave_de_ordem(&generos::sem_ano(nome));
+        if !k.is_empty() {
+            if let Some(a) = self.acervo.iter().find(|a| catalogo::chave_de_ordem(&generos::sem_ano(&a.titulo)) == k) {
+                return Some(a);
+            }
+        }
+        [false, true].into_iter().find_map(|serie| {
+            let id = self.generos.id(nome, serie)?;
+            self.acervo.iter().find(|a| a.serie == serie && self.generos.id(&a.titulo, serie) == Some(id))
+        })
+    }
+
     pub fn favoritar_vod(&mut self, titulo: String) {
         let removido = if let Some(pos) = self.favoritos_vod.iter().position(|f| *f == titulo) {
             self.favoritos_vod.remove(pos);
+            self.favoritos_ids.retain(|l| l.split('\t').next() != Some(titulo.as_str()));
             true
         } else {
             self.favoritos_vod.push(titulo.clone());
+            let serie = self.acervo.iter().find(|a| a.titulo == titulo).is_some_and(|a| a.serie);
+            if let Some(id) = self.generos.id(&titulo, serie) {
+                self.favoritos_ids.push(format!("{titulo}\t{id}"));
+            }
             false
         };
+        gravar_lista("favoritos-vod-ids.txt", &self.favoritos_ids);
         let a = self.acervo.iter().find(|a| a.titulo == titulo);
         let tipo = if a.is_some_and(|a| a.serie) { "s" } else { "f" };
         let ano = a.map(|a| a.ano.clone()).unwrap_or_default();
@@ -4091,7 +4130,7 @@ impl App {
             // Nome sem nenhuma letra nem número ("(2024)") é lixo da lista de
             // origem: abria a grade como primeiro cartão, sem capa.
             .filter(|a| tem_nome(&a.titulo))
-            .filter(|a| self.aba != Aba::Favoritos || self.favoritos_vod.contains(&a.titulo))
+            .filter(|a| self.aba != Aba::Favoritos || self.eh_favorito_vod(&a.titulo, a.serie))
             .filter(|a| busca.is_empty() || catalogo::chave_de_ordem(&a.titulo).contains(&busca))
             .filter(|a| self.generos.tem(&a.titulo, a.serie, &self.genero))
             .filter(|a| self.passa_filtros(&a.titulo, a.serie, &a.ano))
@@ -4269,7 +4308,7 @@ impl App {
         self.filmes
             .iter()
             .filter(|f| match self.aba {
-                Aba::Favoritos => self.favoritos_vod.contains(&f.titulo),
+                Aba::Favoritos => self.eh_favorito_vod(&f.titulo, false),
                 Aba::Extras => f.reservado,
                 _ => !f.reservado || self.liberado,
             })
@@ -4283,7 +4322,7 @@ impl App {
         let busca = catalogo::chave_de_ordem(self.busca_vod.trim());
         self.series
             .iter()
-            .filter(|s| self.aba != Aba::Favoritos || self.favoritos_vod.contains(&s.titulo))
+            .filter(|s| self.aba != Aba::Favoritos || self.eh_favorito_vod(&s.titulo, true))
             .filter(|s| busca.is_empty() || catalogo::chave_de_ordem(&s.titulo).contains(&busca))
             .filter(|s| self.generos.tem(&s.titulo, true, &self.genero))
             .cloned()

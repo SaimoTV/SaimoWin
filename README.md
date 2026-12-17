@@ -635,3 +635,7 @@ Teste com rede: `SAIMO_ADDON_TESTE=<manifest.json> cargo test addons_canais -- -
 ## Listas cifradas (3.6.0)
 
 Endereço que publica `c/k` é lido cifrado (`src/cofre.rs`, AES-256-GCM, o mesmo formato do TV Box: SaimoCatalogos/docs/listas-cifradas.md). A chave do app entra no build pelo `build.rs`, partida em três, lida de `../chaves/listas.json` (ou `SAIMO_CHAVES_LISTAS`); **sem o arquivo o programa não compila**. No disco as listas seguem cifradas por `src/protegido.rs`. Teste contra o publicado: `SAIMO_COFRE_BASE=https://…/ cargo test publicadas -- --ignored`.
+
+## Favoritos e Continuar resistem à troca de fontes (17/12)
+
+- Favoritos e "Continue assistindo" reencontram o título no acervo de hoje (id do TMDB, depois nome normalizado): mudar fonte, letra ou grafia não quebra mais o atalho.

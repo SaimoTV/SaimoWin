@@ -378,8 +378,6 @@ fn filas_addons(app: &App, filtro_tipo: Option<&str>) -> Vec<Fila> {
 /// "Continue assistindo", só com o que existe no acervo comum ou histórico de
 /// addons: o título reservado não pode reaparecer por aqui sem o código.
 fn continuar(app: &App, filtro: impl Fn(bool) -> bool) -> Option<Fila> {
-    let no_acervo: std::collections::HashMap<&str, &crate::vod::Achado> =
-        app.acervo.iter().map(|a| (a.titulo.as_str(), a)).collect();
     let cartoes: Vec<Cartao> = progresso::pendentes()
         .into_iter()
         .filter_map(|p| {
@@ -401,10 +399,12 @@ fn continuar(app: &App, filtro: impl Fn(bool) -> bool) -> Option<Fila> {
             let pelo_addon = crate::addons::tem_ativo()
                 && crate::addons_tela::visto_por_addon(&nome)
                 && app.obra_addon_conhecida(&nome).is_some();
-            if let Some(achado) = no_acervo.get(nome.as_str()).filter(|_| !pelo_addon) {
+            if let Some(achado) = app.achar_no_acervo(&nome).filter(|_| !pelo_addon) {
                 if !filtro(achado.serie) {
                     return None;
                 }
+                // O título de hoje: o guardado pode ter mudado com as fontes.
+                let nome = achado.titulo.clone();
                 let item = ItemNaTela { titulo: nome.clone(), detalhe: achado.ano.clone(), serie: achado.serie, letra: achado.letra.clone() };
                 let mut c = Cartao::novo(rotulo.clone(), Imagem::Capa(nome.clone(), achado.serie), Acao::Continuar(item), heroi_titulo(&nome, achado.serie));
                 c.progresso = Some(progresso::fracao(&marca).max(0.02));
