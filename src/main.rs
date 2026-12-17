@@ -10,6 +10,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod dlna;
+mod regionais;
 mod addons_canais;
 mod acessibilidade;
 mod abertura;
@@ -762,6 +763,10 @@ struct App {
     pub dialogo_listas: Option<listas::Dialogo>,
     /// "Minhas listas": a janela, os dados das listas, os canais delas e o que está baixando.
     pub minhas_dialogo: Option<minhas_listas_tela::Dialogo>,
+    /// Janela dos canais regionais (primeira vez ou Ajustes > Reprodução).
+    pub regionais_aberto: bool,
+    /// Todas as praças da lista, antes de agrupar ou esconder.
+    pub todas_pracas: Vec<String>,
     pub minhas_meta: Vec<minhas_listas::Lista>,
     minhas: Vec<Canal>,
     do_addon: Vec<Canal>,
@@ -1127,6 +1132,8 @@ impl App {
             boas_vindas: tela::janelas::precisa_boas_vindas(conta::Conta::carregar().logado()),
             dialogo_listas: None,
             minhas_dialogo: None,
+            regionais_aberto: false,
+            todas_pracas: Vec::new(),
             minhas_meta: minhas_listas::listar(),
             minhas: minhas_listas::canais_ativos(),
             do_addon: Vec::new(),
@@ -1226,6 +1233,62 @@ impl App {
         }
     }
 
+    /// Janela dos canais regionais: escolhe o modo e, em "escolher", marca as praças.
+    fn janela_regionais(&mut self, ctx: &egui::Context) {
+        if !self.regionais_aberto {
+            return;
+        }
+        let mut fechar = false;
+        let mut mudou = false;
+        egui::Window::new("Canais regionais")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Globo, SBT, Record e Band têm um canal para cada praça. Como você prefere ver?");
+                ui.add_space(6.0);
+                let atual = regionais::modo();
+                for m in regionais::Modo::TODOS {
+                    if ui.selectable_label(atual == m, m.titulo()).on_hover_text(m.detalhe()).clicked() {
+                        if m == regionais::Modo::Escolher && regionais::escolhidos().is_empty() {
+                            regionais::definir_escolhidos(&self.todas_pracas);
+                        }
+                        regionais::definir_modo(m);
+                        mudou = true;
+                    }
+                }
+                if atual == regionais::Modo::Escolher {
+                    ui.separator();
+                    let mut marcados = regionais::escolhidos();
+                    let mut alterou = false;
+                    egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                        for n in &self.todas_pracas {
+                            let mut on = marcados.contains(n);
+                            if ui.checkbox(&mut on, n).changed() {
+                                if on { marcados.push(n.clone()); } else { marcados.retain(|x| x != n); }
+                                alterou = true;
+                            }
+                        }
+                    });
+                    if alterou {
+                        regionais::definir_escolhidos(&marcados);
+                        mudou = true;
+                    }
+                }
+                ui.add_space(6.0);
+                if ui.button("Pronto").clicked() {
+                    fechar = true;
+                }
+            });
+        if fechar {
+            self.regionais_aberto = false;
+            regionais::definir_modo(regionais::modo());
+        }
+        if mudou || fechar {
+            self.reordenar();
+        }
+    }
+
     fn reordenar(&mut self) {
         let atual = self.tocando.as_ref().and_then(|t| self.canais.get(t.canal)).map(|c| c.nome.clone());
         // Sempre da lista publicada: peneirar a que já está na tela faria o
@@ -1259,6 +1322,11 @@ impl App {
                 usados.insert(c.nome.clone());
                 lista.push(c);
             }
+        }
+        self.todas_pracas = regionais::pracas(&lista);
+        lista = regionais::aplicar(lista);
+        if !regionais::perguntado() && !self.todas_pracas.is_empty() {
+            self.regionais_aberto = true;
         }
         catalogo::ordenar(&mut lista, &self.favoritos);
         self.origens = filtro_lista::origens(&lista, &self.minhas_meta);
@@ -3855,7 +3923,10 @@ impl App {
                 self.abrir_secao(proxima);
             }
             egui::Key::Escape => {
-                if self.seletor_addon.is_some() {
+                if self.regionais_aberto {
+                    self.regionais_aberto = false;
+                    regionais::definir_modo(regionais::modo());
+                } else if self.seletor_addon.is_some() {
                     self.seletor_addon = None;
                 } else if self.addons_dialogo.is_some() {
                     self.addons_dialogo = None;
@@ -5864,6 +5935,7 @@ impl eframe::App for App {
             self.perfis_mandados = mudou;
             self.mandar_dados();
         }
+        self.janela_regionais(ctx);
         if self.perfis_tela.is_none() {
             self.teclado(ctx);
         }

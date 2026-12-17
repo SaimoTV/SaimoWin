@@ -642,3 +642,6 @@ Endereço que publica `c/k` é lido cifrado (`src/cofre.rs`, AES-256-GCM, o mesm
 
 ## Bases antes dos links (17/12)
 Episódios (e filmes) abertos direto do Continuar/Favoritos montavam os links "base:id" antes de o índice ser lido e perdiam as fontes. Agora carregam as bases primeiro.
+
+## Canais regionais (17/12)
+Modo Agrupar (padrão) / Todos / Escolher para Globo, SBT, Record e Band. Contrato: SaimoPlayer/docs/canais-regionais.md.
