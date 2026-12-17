@@ -276,6 +276,11 @@ fn reservados_bruto(letra: &str) -> Vec<Filme> {
 }
 
 fn ler_filmes(letra: &str, prefixo: &str) -> Vec<Filme> {
+    // Os links vêm como "base:id": sem as bases o montar devolve nada e o título some
+    // (abrindo direto do Continuar/Favoritos o índice ainda não foi lido).
+    if BASES.lock().unwrap().is_empty() {
+        let _ = indice_publicado();
+    }
     let nome = format!("{prefixo}-{}.txt", gaveta_do_arquivo(letra));
     // Os reservados são só do acervo publicado.
     let fontes = if prefixo == "filmes" { origens() } else { vec![None] };
@@ -414,6 +419,11 @@ fn colecao_bruto(tipo: &str) -> Vec<(Serie, Vec<Episodio>)> {
 
 /// Episódios de uma série: baixa só o pedaço em que ela está.
 pub fn episodios(letra: &str, serie: &Serie) -> Vec<Episodio> {
+    // Os links vêm como "base:id": sem as bases o montar devolve nada e o título some
+    // (abrindo direto do Continuar/Favoritos o índice ainda não foi lido).
+    if BASES.lock().unwrap().is_empty() {
+        let _ = indice_publicado();
+    }
     let nome = format!("series-{}-{}.txt", gaveta_do_arquivo(letra), serie.pedaco);
     let Some(texto) = arquivo_de(serie.origem.as_deref(), &nome) else { return Vec::new() };
     let mut saida = Vec::new();

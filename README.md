@@ -639,3 +639,6 @@ Endereço que publica `c/k` é lido cifrado (`src/cofre.rs`, AES-256-GCM, o mesm
 ## Favoritos e Continuar resistem à troca de fontes (17/12)
 
 - Favoritos e "Continue assistindo" reencontram o título no acervo de hoje (id do TMDB, depois nome normalizado): mudar fonte, letra ou grafia não quebra mais o atalho.
+
+## Bases antes dos links (17/12)
+Episódios (e filmes) abertos direto do Continuar/Favoritos montavam os links "base:id" antes de o índice ser lido e perdiam as fontes. Agora carregam as bases primeiro.
