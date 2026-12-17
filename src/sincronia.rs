@@ -537,6 +537,9 @@ pub fn montar_pacote(
         }),
     );
     obj.insert("addons".into(), json!(addons));
+    for (k, v) in crate::personalizado::pacote() {
+        obj.insert(k, v);
+    }
     if debrid.sincronizar_connect {
         if let Ok(v) = serde_json::to_value(debrid) {
             obj.insert("debrid".into(), v);

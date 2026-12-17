@@ -11,6 +11,7 @@
 
 mod dlna;
 mod regionais;
+mod personalizado;
 mod addons_canais;
 mod acessibilidade;
 mod abertura;
@@ -765,6 +766,9 @@ struct App {
     pub minhas_dialogo: Option<minhas_listas_tela::Dialogo>,
     /// Janela dos canais regionais (primeira vez ou Ajustes > Reprodução).
     pub regionais_aberto: bool,
+    /// Janela dos guias próprios e listas editadas, e o endereço que está sendo digitado.
+    pub guias_aberto: bool,
+    pub guia_digitado: String,
     /// Todas as praças da lista, antes de agrupar ou esconder.
     pub todas_pracas: Vec<String>,
     pub minhas_meta: Vec<minhas_listas::Lista>,
@@ -1133,6 +1137,8 @@ impl App {
             dialogo_listas: None,
             minhas_dialogo: None,
             regionais_aberto: false,
+            guias_aberto: false,
+            guia_digitado: String::new(),
             todas_pracas: Vec::new(),
             minhas_meta: minhas_listas::listar(),
             minhas: minhas_listas::canais_ativos(),
@@ -1286,6 +1292,60 @@ impl App {
         }
         if mudou || fechar {
             self.reordenar();
+            self.mandar_dados();
+        }
+    }
+
+    /// Guias de programação próprios (XMLTV) e listas editadas no site; vão com a conta.
+    fn janela_guias(&mut self, ctx: &egui::Context) {
+        if !self.guias_aberto {
+            return;
+        }
+        let mut fechar = false;
+        let mut mudou = false;
+        egui::Window::new("Guias e listas editadas")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Guias XMLTV próprios valem na frente dos do Saimo. Listas editadas no site aparecem aqui.");
+                for (url, nome) in personalizado::epgs() {
+                    ui.horizontal(|ui| {
+                        ui.label(if nome.is_empty() { url.clone() } else { format!("{nome} · {url}") });
+                        if ui.button("Remover").clicked() {
+                            personalizado::remover_epg(&url);
+                            mudou = true;
+                        }
+                    });
+                }
+                for l in personalizado::editadas() {
+                    let id = l.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let nome = l.get("nome").and_then(|v| v.as_str()).unwrap_or("Lista editada").to_string();
+                    let n = personalizado::ler_m3u(l.get("texto").and_then(|v| v.as_str()).unwrap_or("")).len();
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{nome} · editada no site · {n} canais"));
+                        if ui.button("Remover").clicked() {
+                            personalizado::remover_editada(&id);
+                            mudou = true;
+                        }
+                    });
+                }
+                ui.separator();
+                ui.add(egui::TextEdit::singleline(&mut self.guia_digitado).hint_text("https://…/guia.xml").desired_width(360.0));
+                if ui.button("Adicionar guia").clicked() && personalizado::adicionar_epg(&self.guia_digitado, "") {
+                    self.guia_digitado.clear();
+                    mudou = true;
+                }
+                if ui.button("Fechar").clicked() {
+                    fechar = true;
+                }
+            });
+        if fechar {
+            self.guias_aberto = false;
+        }
+        if mudou {
+            self.recarregar_minhas();
+            self.mandar_dados();
         }
     }
 
@@ -5936,6 +5996,7 @@ impl eframe::App for App {
             self.mandar_dados();
         }
         self.janela_regionais(ctx);
+        self.janela_guias(ctx);
         if self.perfis_tela.is_none() {
             self.teclado(ctx);
         }

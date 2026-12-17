@@ -360,6 +360,9 @@ pub fn ajustes(app: &mut App, ui: &mut egui::Ui) {
                 if linha(ui, "Canais regionais (Globo, SBT, Record e Band)", crate::regionais::modo().titulo(), Icone::Mais).clicked() {
                     acao = Some(14);
                 }
+                if linha(ui, "Guias e listas editadas", &format!("{} guias · {} listas", crate::personalizado::epgs().len(), crate::personalizado::editadas().len()), Icone::Mais).clicked() {
+                    acao = Some(15);
+                }
                 if linha(ui, "Velocidade dos filmes e séries", &format!("{}×", app.velocidade), Icone::Velocidade).clicked() {
                     acao = Some(1);
                 }
@@ -482,6 +485,7 @@ pub fn ajustes(app: &mut App, ui: &mut egui::Ui) {
         Some(7) => app.alternar_upscaling(),
         Some(10) => app.alternar_audio_inteligente(),
         Some(14) => app.regionais_aberto = true,
+        Some(15) => app.guias_aberto = true,
         Some(11) => app.alternar_zero_delay(),
         Some(1) => {
             let ordem = [1.0, 1.25, 1.5, 2.0, 0.75];

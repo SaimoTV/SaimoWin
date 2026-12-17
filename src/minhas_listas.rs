@@ -810,6 +810,9 @@ pub fn canais_ativos() -> Vec<Canal> {
     for l in ler_indice().into_iter().filter(|l| l.ativa) {
         tudo.extend(para_canais(&l.id, &ler_canais(&l.id)));
     }
+    // Listas editadas no site (vêm da conta).
+    let usados: std::collections::HashSet<String> = tudo.iter().map(|c| c.nome.clone()).collect();
+    tudo.extend(crate::personalizado::canais_editados().into_iter().filter(|c| !usados.contains(&c.nome)));
     tudo
 }
 

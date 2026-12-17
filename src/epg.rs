@@ -216,7 +216,8 @@ fn montar_com(canais: &[Canal], tabelas: &Tabelas) -> HashMap<String, Vec<Progra
 
     // Os feeds XMLTV, casados pelo nome, só para quem ainda está sem guia.
     let por_nome = nomes_procurados(canais, &principais);
-    for feed in &tabelas.feeds {
+    let proprios = crate::personalizado::urls_de_epg();
+    for feed in proprios.iter().chain(tabelas.feeds.iter()) {
         let achado = ler_feed_por_nome(feed, &por_nome, &tabelas.alias, de, ate);
         for (canal, lista) in achado {
             grade.entry(canal).or_insert(lista);

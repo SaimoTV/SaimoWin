@@ -80,13 +80,46 @@ pub fn perguntado() -> bool {
 pub fn escolhidos() -> Vec<String> {
     ler().2
 }
+fn arquivo_em() -> std::path::PathBuf {
+    crate::catalogo::pasta().join("canais-regionais-em.txt")
+}
+/// Quando o ajuste mudou (ms): decide qual lado vale na conta.
+pub fn em() -> i64 {
+    std::fs::read_to_string(arquivo_em()).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0)
+}
+fn marcar(em: i64) {
+    let _ = std::fs::write(arquivo_em(), em.to_string());
+}
+fn agora() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
 pub fn definir_modo(m: Modo) {
     let (_, _, e) = ler();
     gravar(m, true, &e);
+    marcar(agora());
 }
 pub fn definir_escolhidos(e: &[String]) {
     let (m, p, _) = ler();
     gravar(m, p, e);
+    marcar(agora());
+}
+/// Ajuste que veio da conta: vale se for mais novo que o daqui.
+pub fn aplicar_da_conta(r: &serde_json::Value) -> bool {
+    let novo = r.get("em").and_then(serde_json::Value::as_i64).unwrap_or(0);
+    let modo = match r.get("modo").and_then(serde_json::Value::as_str) {
+        Some("todos") => Modo::Todos,
+        Some("escolher") => Modo::Escolher,
+        Some("agrupar") => Modo::Agrupar,
+        _ => return false,
+    };
+    if novo <= em() {
+        return false;
+    }
+    let esc: Vec<String> = r.get("escolhidos").and_then(serde_json::Value::as_array)
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    gravar(modo, true, &esc);
+    marcar(novo);
+    true
 }
 
 fn sem_acento(c: char) -> char {
