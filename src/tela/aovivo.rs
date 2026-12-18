@@ -1385,23 +1385,33 @@ fn menu_de_fontes(app: &mut App, ui: &mut egui::Ui) {
     let resposta = botao_redondo(ui, Icone::Trocar, 46.0, "Escolher a fonte", false);
     egui::Popup::from_toggle_button_response(&resposta)
         .align(egui::RectAlign::TOP_START)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_min_width(220.0);
             ui.label(egui::RichText::new("FONTES").font(forte(12.0)).color(acento()).extra_letter_spacing(1.0));
-            for i in 0..total {
-                // Como na TV Box: o nome da fonte (a temporada, nos canais 24h)
-                // ou o número e a qualidade quando informada. Nunca o servidor.
-                let fonte = app.tocando.as_ref().and_then(|t| app.canais.get(t.canal)).and_then(|c| c.fontes.get(i));
-                let nome = fonte.and_then(|f| f.nome.clone()).unwrap_or_else(|| format!("Fonte {}", i + 1));
-                let mut partes = vec![nome];
-                if let Some(q) = fonte.and_then(|f| f.qualidade.as_deref()).filter(|q| *q != "Qualidade não informada") {
-                    partes.push(q.to_string());
-                }
-                if ui.selectable_label(i == atual, partes.join(" · ")).clicked() {
-                    app.escolher_fonte(i);
-                }
-            }
+            // Canal agrupado tem uma fonte por praça: sem rolagem a lista passa
+            // do rodapé da janela e o resto fica inalcançável.
+            let altura = (ui.ctx().content_rect().height() - 200.0).clamp(160.0, 440.0);
+            egui::ScrollArea::vertical()
+                .id_salt("fontes-do-canal")
+                .auto_shrink([false, true])
+                .max_height(altura)
+                .show(ui, |ui| {
+                    for i in 0..total {
+                        // Como na TV Box: o nome da fonte (a temporada, nos canais 24h)
+                        // ou o número e a qualidade quando informada. Nunca o servidor.
+                        let fonte = app.tocando.as_ref().and_then(|t| app.canais.get(t.canal)).and_then(|c| c.fontes.get(i));
+                        let nome = fonte.and_then(|f| f.nome.clone()).unwrap_or_else(|| format!("Fonte {}", i + 1));
+                        let mut partes = vec![nome];
+                        if let Some(q) = fonte.and_then(|f| f.qualidade.as_deref()).filter(|q| *q != "Qualidade não informada") {
+                            partes.push(q.to_string());
+                        }
+                        if ui.selectable_label(i == atual, partes.join(" · ")).clicked() {
+                            app.escolher_fonte(i);
+                            ui.close();
+                        }
+                    }
+                });
         });
 }
 

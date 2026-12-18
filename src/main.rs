@@ -1385,9 +1385,6 @@ impl App {
         }
         self.todas_pracas = regionais::pracas(&lista);
         lista = regionais::aplicar(lista);
-        if !regionais::perguntado() && !self.todas_pracas.is_empty() {
-            self.regionais_aberto = true;
-        }
         catalogo::ordenar(&mut lista, &self.favoritos);
         self.origens = filtro_lista::origens(&lista, &self.minhas_meta);
         self.canais = lista;
