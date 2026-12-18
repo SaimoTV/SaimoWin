@@ -263,6 +263,62 @@ pub fn creditos_de(ator: u32) -> Vec<Credito> {
     saida
 }
 
+/// O que sugerir para quem abriu um título, como o TMDB o devolve.
+///
+/// Primeiro os outros filmes da mesma coleção (trilogia, saga), na ordem de
+/// lançamento: a recomendação do TMDB sozinha costuma deixar as continuações
+/// de fora ("Do Fundo do Mar" não trazia o 2 nem o 3). Depois o "quem viu
+/// este também viu" e, para título pouco visto, os similares.
+///
+/// Como em `creditos_de`, só a rede mora aqui: o cruzamento com o acervo é
+/// feito na thread do desenho, por `no_acervo`.
+pub fn sugestoes_de(id: u32, serie: bool) -> Vec<Credito> {
+    let tipo = if serie { "tv" } else { "movie" };
+    // Um pedido só traz a coleção do filme e as recomendações.
+    let Some(json) = crate::rede::json(&format!(
+        "{BASE}/{tipo}/{id}?api_key={CHAVE}&language=pt-BR&append_to_response=recommendations"
+    )) else {
+        return Vec::new();
+    };
+    let data = |v: &serde_json::Value| -> String {
+        v["release_date"].as_str().or_else(|| v["first_air_date"].as_str()).unwrap_or("").to_string()
+    };
+
+    let mut lista: Vec<serde_json::Value> = Vec::new();
+    if let Some(colecao) = json["belongs_to_collection"]["id"].as_u64().filter(|_| !serie) {
+        if let Some(saga) = crate::rede::json(&format!("{BASE}/collection/{colecao}?api_key={CHAVE}&language=pt-BR")) {
+            let mut partes = saga["parts"].as_array().cloned().unwrap_or_default();
+            // Sem data (ainda não lançado) vai para o fim da saga.
+            let ordem = |v: &serde_json::Value| { let d = data(v); if d.is_empty() { "9999".to_string() } else { d } };
+            partes.sort_by_key(|a| ordem(a));
+            lista.extend(partes);
+        }
+    }
+    let mut outros = json["recommendations"]["results"].as_array().cloned().unwrap_or_default();
+    if outros.is_empty() {
+        outros = crate::rede::json(&format!("{BASE}/{tipo}/{id}/similar?api_key={CHAVE}&language=pt-BR&page=1"))
+            .and_then(|j| j["results"].as_array().cloned())
+            .unwrap_or_default();
+    }
+    lista.extend(outros);
+
+    let mut vistos: HashSet<u32> = HashSet::from([id]);
+    let mut saida = Vec::new();
+    for item in &lista {
+        let Some(outro) = item["id"].as_u64().map(|n| n as u32) else { continue };
+        if item["adult"].as_bool() == Some(true) || !vistos.insert(outro) {
+            continue;
+        }
+        saida.push(Credito {
+            id: outro,
+            serie,
+            capa: item["poster_path"].as_str().map(|c| format!("{IMAGENS}w185{c}")),
+            papel: String::new(),
+        });
+    }
+    saida
+}
+
 /// Quem tem esse nome no TMDB (atores e diretores), do mais conhecido ao
 /// menos: no máximo três, para a busca por nome de pessoa.
 pub fn pessoas_com_nome(nome: &str) -> Vec<(u32, String)> {
