@@ -302,6 +302,9 @@ enum Recado {
     /// Os trabalhos de um ator, como o TMDB os devolve. O cruzamento com o
     /// acervo é feito na thread do desenho, que é onde o índice está.
     Filmografia(u32, Vec<ficha::Credito>),
+    /// As sugestões do TMDB para o título da ficha aberta (saga e recomendações),
+    /// também cruzadas com o acervo na thread do desenho.
+    Sugestoes(String, bool, Vec<ficha::Credito>),
     /// A busca por nome de pessoa: o termo e, de cada pessoa achada, o nome e
     /// os trabalhos dela no TMDB.
     BuscaPessoas(String, Vec<(String, Vec<ficha::Credito>)>),
@@ -644,6 +647,8 @@ struct App {
     pub perfil: Option<ficha::Perfil>,
     pub filmografia: Vec<ficha::Trabalho>,
     pub filmografia_carregando: bool,
+    /// "Você também pode gostar" da ficha aberta: só o que existe no acervo.
+    pub sugestoes: Vec<ficha::Trabalho>,
     pub eventos: Vec<eventos::Jogo>,
     pub eventos_carregados: bool,
     /// A última busca da agenda falhou: a tela diz, e tenta de novo.
@@ -1073,6 +1078,7 @@ impl App {
             perfil: None,
             filmografia: Vec::new(),
             filmografia_carregando: false,
+            sugestoes: Vec::new(),
             eventos: Vec::new(),
             eventos_carregados: false,
             eventos_erro: false,
@@ -2318,6 +2324,7 @@ impl App {
         self.filmografia.clear();
         self.ficha = ficha::conhecida(&titulo, serie);
         self.ficha_aberta = Some((titulo.clone(), serie));
+        self.pedir_sugestoes(&titulo, serie, self.id_tmdb_de(&titulo, serie));
         if self.ficha.is_some() {
             self.ficha_carregando = false;
             return;
@@ -2331,6 +2338,18 @@ impl App {
         std::thread::spawn(move || {
             let achada = ficha::baixar(&titulo, serie, id);
             let _ = emissor.send(Recado::Ficha(titulo, serie, achada));
+        });
+    }
+
+    /// Pede ao TMDB o que sugerir para o título da ficha (saga e recomendações).
+    /// A fileira aparece quando a resposta chega; sem id não há o que pedir.
+    fn pedir_sugestoes(&mut self, titulo: &str, serie: bool, id: Option<u32>) {
+        self.sugestoes.clear();
+        let Some(id) = id else { return };
+        let titulo = titulo.to_string();
+        let emissor = self.emissor.clone();
+        std::thread::spawn(move || {
+            let _ = emissor.send(Recado::Sugestoes(titulo, serie, ficha::sugestoes_de(id, serie)));
         });
     }
 
@@ -2572,6 +2591,7 @@ impl App {
         self.filmografia.clear();
         self.ficha = ficha::conhecida(&obra.titulo, obra.serie);
         self.ficha_aberta = Some((obra.titulo.clone(), obra.serie));
+        self.pedir_sugestoes(&obra.titulo, obra.serie, obra.tmdb_id);
         if self.ficha.is_some() {
             self.ficha_carregando = false;
             return;
@@ -2956,6 +2976,7 @@ impl App {
         self.ficha_ator = None;
         self.perfil = None;
         self.filmografia.clear();
+        self.sugestoes.clear();
         self.logos.retain(|chave, _| !chave.starts_with("1280|") && !chave.starts_with("632|"));
     }
 
@@ -3454,6 +3475,13 @@ impl App {
                     if self.ficha_ator.as_ref().map(|(id, _)| *id) == Some(ator) {
                         self.filmografia = ficha::no_acervo(&creditos, &self.generos, &self.acervo);
                         self.filmografia_carregando = false;
+                    }
+                }
+                Recado::Sugestoes(titulo, serie, creditos) => {
+                    // Só vale para a ficha que continua aberta.
+                    if self.ficha_aberta.as_ref() == Some(&(titulo, serie)) {
+                        self.sugestoes = ficha::no_acervo(&creditos, &self.generos, &self.acervo);
+                        self.sugestoes.truncate(20);
                     }
                 }
                 Recado::Legendas(titulo, lista) => {

@@ -203,6 +203,31 @@ pub fn ficha_tela(app: &mut App, ui: &mut egui::Ui) {
                     });
                 });
             }
+            // Sugestões, logo abaixo do elenco: a saga do filme e o que o TMDB
+            // recomenda, só com o que existe no acervo.
+            let sugestoes = app.sugestoes.clone();
+            if !sugestoes.is_empty() {
+                ui.add_space(28.0);
+                ui.label(egui::RichText::new("Você também pode gostar").font(forte(22.0)).color(TEXTO));
+                ui.add_space(10.0);
+                egui::ScrollArea::horizontal().id_salt("sugestoes").show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        for sugestao in &sugestoes {
+                            let capa = sugestao.capa.as_ref().and_then(|u| app.imagem(u, 185));
+                            let nome = if sugestao.achado.ano.is_empty() {
+                                sugestao.achado.titulo.clone()
+                            } else {
+                                format!("{} ({})", sugestao.achado.titulo, sugestao.achado.ano)
+                            };
+                            let tipo = if sugestao.achado.serie { "Série" } else { "Filme" };
+                            if cartao_de_trabalho(ui, &nome, tipo, capa, 140.0).clicked() {
+                                acao = Some(AcaoDaFicha::Titulo(sugestao.achado.clone()));
+                            }
+                        }
+                    });
+                });
+            }
             ui.add_space(30.0);
         });
     });
@@ -213,7 +238,16 @@ pub fn ficha_tela(app: &mut App, ui: &mut egui::Ui) {
         Some(AcaoDaFicha::FontesAddons) => app.abrir_fontes_addons_da_ficha(),
         Some(AcaoDaFicha::Favoritar) => app.favoritar_vod(titulo),
         Some(AcaoDaFicha::Ator(id, nome, foto)) => app.abrir_ator(id, nome, foto),
-        Some(AcaoDaFicha::Titulo(_)) | None => {}
+        Some(AcaoDaFicha::Titulo(achado)) => {
+            let item = ItemNaTela {
+                titulo: achado.titulo.clone(),
+                detalhe: if achado.serie { "Série".into() } else { "Filme".into() },
+                serie: achado.serie,
+                letra: achado.letra.clone(),
+            };
+            app.abrir_ficha(achado.titulo.clone(), achado.serie, Destino::Item(item));
+        }
+        None => {}
     }
 }
 
